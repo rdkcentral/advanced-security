@@ -2401,8 +2401,18 @@ cujoagent_process_webconfig_event(cujoagent_wifi_consumer_t *consumer,
   free(data);
 }
 
-static void cujoagent_new_wifi_pcap(struct cujo_fpc_wifi_pcap *pcap,
-                                    size_t data_size, frame_data_t *rdk_mgmt) {
+static int cujoagent_new_wifi_pcap(struct cujo_fpc_wifi_pcap *pcap,
+                                   size_t data_size, frame_data_t *rdk_mgmt,
+                                   size_t rdk_mgmt_len) {
+  /* frame.len is sender supplied: it must fit inside the bytes that were
+   * actually received, otherwise the memcpy below reads past the payload. */
+  if (rdk_mgmt_len < offsetof(frame_data_t, data) ||
+      rdk_mgmt->frame.len > rdk_mgmt_len - offsetof(frame_data_t, data)) {
+    CcspTraceError(("frame len [%u] exceeds received payload [%zu]\n",
+                    (unsigned int)rdk_mgmt->frame.len, rdk_mgmt_len));
+    return -1;
+  }
+
   /* FIXME: timestamp is not yet available in the RBUS payload */
   struct timeval tv = {0};
   gettimeofday(&tv, NULL);
@@ -2418,11 +2428,13 @@ static void cujoagent_new_wifi_pcap(struct cujo_fpc_wifi_pcap *pcap,
 
   memcpy(pcap->data, &rt, EMPTY_RT_LEN);
   memcpy(pcap->data + EMPTY_RT_LEN, rdk_mgmt->data, rdk_mgmt->frame.len);
+  return 0;
 }
 
 static int cujoagent_new_data_event(
     struct cujo_fpc_wifi_data_event *event, size_t data_size,
-    cujoagent_wifi_consumer_t *consumer, frame_data_t *rdk_mgmt) {
+    cujoagent_wifi_consumer_t *consumer, frame_data_t *rdk_mgmt,
+    size_t rdk_mgmt_len) {
   wifi_platform_property_t *wifi_prop = &consumer->hal_cap.wifi_prop;
   unsigned int vap_index = rdk_mgmt->frame.ap_index;
 
@@ -2454,7 +2466,10 @@ static int cujoagent_new_data_event(
    * Probably not worth the hassle, hard-coding to auto for now. */
   event->operating_mode = CUJO_FPC_WIFI_MODE_AUTO;
 
-  cujoagent_new_wifi_pcap(&event->wifi_capture, data_size, rdk_mgmt);
+  if (cujoagent_new_wifi_pcap(&event->wifi_capture, data_size, rdk_mgmt,
+                              rdk_mgmt_len) != 0) {
+    return -1;
+  }
 
   return 0;
 }
@@ -2462,7 +2477,7 @@ static int cujoagent_new_data_event(
 static void
 cujoagent_process_mgmt_frame_event(cujoagent_wifi_consumer_t *consumer,
                                    frame_data_t *rdk_mgmt,
-                                   __attribute__((unused)) size_t rdk_mgmt_len,
+                                   size_t rdk_mgmt_len,
                                    cujoagent_consumer_event_subtype_t subtype) {
   mac_addr_str_t sta_mac = {0};
   cujoagent_bytes_to_mac_str(rdk_mgmt->frame.sta_mac, sta_mac);
@@ -2497,7 +2512,7 @@ cujoagent_process_mgmt_frame_event(cujoagent_wifi_consumer_t *consumer,
   case consumer_event_assoc_req:
   case consumer_event_reassoc_req:
     if (cujoagent_new_data_event(data_event, data_size,
-                                 consumer, rdk_mgmt) != 0) {
+                                 consumer, rdk_mgmt, rdk_mgmt_len) != 0) {
       CcspTraceError(("Gathering data for wifi data event "
                       "frame type [%d] sta_mac [%s] failed\n",
                       rdk_mgmt->frame.type, sta_mac));
@@ -2526,13 +2541,13 @@ cujoagent_process_mgmt_frame_event(cujoagent_wifi_consumer_t *consumer,
   free(data_event);
 }
 
-static void
+static int
 cujoagent_new_csi_and_cfo_event(struct cujo_fpc_csi_and_cfo_data_event *event,
                                 unsigned int vap_index, char *csi_data) {
   if (!event || !csi_data) {
     CcspTraceError(("Invalid event [%p] or csi data [%p]\n", (void *)event,
                     (void *)csi_data));
-    return;
+    return -1;
   }
 
   wifi_csi_data_t *csi_client_data = NULL;
@@ -2557,6 +2572,20 @@ cujoagent_new_csi_and_cfo_event(struct cujo_fpc_csi_and_cfo_data_event *event,
   /* Current BCM implementation supports only 1 stream */
   csi_cfo_reading.csi_metadata.num_tx_streams = csi_client_data->frame_info.Nc;
 
+  /* Nr comes from the FIFO payload; never index past the smaller array. */
+  size_t rssi_max = sizeof(csi_cfo_reading.csi_metadata.rssi) /
+                    sizeof(csi_cfo_reading.csi_metadata.rssi[0]);
+  size_t nr_rssi_max = sizeof(csi_client_data->frame_info.nr_rssi) /
+                       sizeof(csi_client_data->frame_info.nr_rssi[0]);
+  if (nr_rssi_max < rssi_max) {
+    rssi_max = nr_rssi_max;
+  }
+  if ((size_t)csi_client_data->frame_info.Nr > rssi_max) {
+    CcspTraceError(("Invalid CSI antenna count Nr [%u], max [%zu]\n",
+                    (unsigned int)csi_client_data->frame_info.Nr, rssi_max));
+    return -1;
+  }
+
   /* Despite the fact that the RDK data type has RSSI in the frame info as
    * INT, the driver has it at int8 and it's a two's complement. Practically,
    * the signal won't even be near 0dB, so assume negative values. */
@@ -2578,6 +2607,7 @@ cujoagent_new_csi_and_cfo_event(struct cujo_fpc_csi_and_cfo_data_event *event,
   memcpy(event->csi, &csi_cfo_reading, csi_cfo_reading_size);
   memcpy(event->csi + csi_cfo_reading_size, csi_client_data->csi_matrix,
          sizeof(wifi_csi_matrix_t));
+  return 0;
 }
 
 static int cujoagent_vap_index_from_mac(cujoagent_wifi_consumer_t *consumer,
@@ -2682,7 +2712,10 @@ cujoagent_process_l1_event(cujoagent_wifi_consumer_t *consumer, char *msg,
       return;
     }
 
-    cujoagent_new_csi_and_cfo_event(csi_cfo_event, vap_index, msg);
+    if (cujoagent_new_csi_and_cfo_event(csi_cfo_event, vap_index, msg) != 0) {
+      free(csi_cfo_event);
+      return;
+    }
     if (cujoagent_emit_event_tlv(CUJO_FPC_CSI_AND_CFO_DATA_EVENT,
                                  csi_cfo_event,
                                  csi_cfo_event_size,
