@@ -42,7 +42,6 @@
 #include "cJSON.h"
 #include <ccsp/platform_hal.h>
 #include <syscfg/syscfg.h>
-#include <sys/sysinfo.h>
 #include "safec_lib_common.h"
 #include "secure_wrapper.h"
 #include <rbus/rbus.h>
@@ -771,9 +770,6 @@ int wifidcl_init_precheck()
     char *s = NULL;
     char const *name = WIFI_WEBCONFIG_INIT_DATA_NAMESPACE;
     int returnStatus = ANSC_STATUS_FAILURE;
-    int i = 0, retry_count = 0, retry_delay = 0;
-    struct sysinfo info = {0};
-    unsigned long uptime_seconds = 0;
 
     if(rbus_handle == NULL)
     {
@@ -781,48 +777,21 @@ int wifidcl_init_precheck()
         return returnStatus;
     }
 
-    if (sysinfo(&info) != 0) {
-        CcspTraceError(("sysinfo fetch failed\n"));
-        returnStatus = ANSC_STATUS_FAILURE;
+    returnStatus = rbus_getStr(rbus_handle, name, &s);
+    if (returnStatus != RBUS_ERROR_SUCCESS) {
+        CcspTraceError(("%s:%d Failed to get [%s] over RBUS: [%d]\n", __FUNCTION__, __LINE__, name, returnStatus));
         return returnStatus;
     }
 
-    uptime_seconds = info.uptime;
-    if (uptime_seconds > 600) {
-        retry_count = 1;
-        retry_delay = 0;
-    }
-    else {
-        retry_count = 5;
-        retry_delay = 15;
+    CcspTraceInfo(("%s:%d WiFi webconfig init data get SUCCESS\n", __FUNCTION__, __LINE__));
+
+    if (strlen(s) == 0) {
+        CcspTraceError(("%s:%d WiFi webconfig init data is empty\n", __FUNCTION__, __LINE__));
+        returnStatus = ANSC_STATUS_FAILURE;
     }
 
-    for (i = 0; i < retry_count; i++) {
-        returnStatus = rbus_getStr(rbus_handle, name, &s);
-        if (returnStatus != RBUS_ERROR_SUCCESS) {
-            CcspTraceError(("%s:%d Failed to get [%s] over RBUS: [%d]\n", __FUNCTION__, __LINE__, name, returnStatus));
-            CcspTraceInfo(("%s:%d Retry get WiFi webconfig init data in %d seconds\n", __FUNCTION__, __LINE__, retry_delay));
-            sleep(retry_delay);
-            continue;
-        }
-
-        CcspTraceInfo(("%s:%d WiFi webconfig init data get SUCCESS\n", __FUNCTION__, __LINE__));
-
-        if (strlen(s) == 0) {
-            CcspTraceError(("%s:%d WiFi webconfig init data is empty\n", __FUNCTION__, __LINE__));
-            returnStatus = ANSC_STATUS_FAILURE;
-        }
-        else {
-            /* rbus_getStr() return is strdup()'ed, free it before returning */
-            free(s);
-            break;
-        }
-
-        /* rbus_getStr() return is strdup()'ed, free it */
-        free(s);
-        CcspTraceInfo(("%s:%d Retry get WiFi webconfig init data in %d seconds\n", __FUNCTION__, __LINE__, retry_delay));
-        sleep(retry_delay);
-    }
+    /* rbus_getStr() return is strdup()'ed, free it */
+    free(s);
     return returnStatus;
 }
 
