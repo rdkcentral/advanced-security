@@ -765,36 +765,6 @@ static void wifiEventReceiveHandler(
     }
 }
 
-int wifidcl_init_precheck()
-{
-    char *s = NULL;
-    char const *name = WIFI_WEBCONFIG_INIT_DATA_NAMESPACE;
-    int returnStatus = ANSC_STATUS_FAILURE;
-
-    if(rbus_handle == NULL)
-    {
-        CcspTraceError(("%s:%d rbus_handle is NULL\n", __FUNCTION__, __LINE__));
-        return returnStatus;
-    }
-
-    returnStatus = rbus_getStr(rbus_handle, name, &s);
-    if (returnStatus != RBUS_ERROR_SUCCESS) {
-        CcspTraceError(("%s:%d Failed to get [%s] over RBUS: [%d]\n", __FUNCTION__, __LINE__, name, returnStatus));
-        return returnStatus;
-    }
-
-    CcspTraceInfo(("%s:%d WiFi webconfig init data get SUCCESS\n", __FUNCTION__, __LINE__));
-
-    if (strlen(s) == 0) {
-        CcspTraceError(("%s:%d WiFi webconfig init data is empty\n", __FUNCTION__, __LINE__));
-        returnStatus = ANSC_STATUS_FAILURE;
-    }
-
-    /* rbus_getStr() return is strdup()'ed, free it */
-    free(s);
-    return returnStatus;
-}
-
 BOOL Wifi_Get_Status(const char *pParamName)
 {
    ANSC_STATUS ret = ANSC_STATUS_SUCCESS;
@@ -1724,11 +1694,43 @@ CosaSecurityInitialize
 #endif
 #ifdef WIFI_DATA_COLLECTION
     g_pAdvSecAgent->pLevl_RFC->bEnable = ValueLEVL_RFC;
+#ifdef MLO_SUPPORTED
+    g_pAdvSecAgent->pDFMLO_RFC->bEnable = ValueDFMLO_RFC;
+    // If MLO RFC is enabled, ensure Levl RFC is also enabled
+    if (g_pAdvSecAgent->pDFMLO_RFC->bEnable == TRUE)
+    {
+        if (g_pAdvSecAgent->pLevl_RFC->bEnable == FALSE)
+        {
+            returnStatus = CosaSetSysCfgUlong(g_LevlEnabled, 1);
+            if (returnStatus != ANSC_STATUS_SUCCESS)
+            {
+                CcspTraceError(("%s: syscfg_set failure.\n", __FUNCTION__));
+            }
+            g_pAdvSecAgent->pLevl_RFC->bEnable = TRUE;
+            CcspTraceInfo(("Levl_RFCEnable:TRUE\n"));
+        }
+    }
+#else
+    g_pAdvSecAgent->pDFMLO_RFC->bEnable = FALSE;
+#endif // MLO_SUPPORTED
+    g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable = ValueASWIFIDCL_RFC;
 
-    // If Levl RFC is enabled
+    // If Levl RFC is enabled, ensure that Wifi Data Collection is also enabled
     if (g_pAdvSecAgent->pLevl_RFC->bEnable == TRUE)
     {
-        // Enable Device.WiFi.Levl if disabled
+        if (g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable == FALSE)
+        {
+            returnStatus = CosaSetSysCfgUlong(g_AdvWifiDataCollection, 1);
+            if (returnStatus != ANSC_STATUS_SUCCESS)
+            {
+                CcspTraceError(("%s: syscfg_set failure.\n", __FUNCTION__));
+            }
+            g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable = TRUE;
+            CcspTraceInfo(("AdvSecWifiDataCollection_RFCEnable:TRUE\n"));
+        }
+    }
+    if (g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable == TRUE)
+    {
         if (Wifi_Get_Status(LEVL_DML) == FALSE)
         {
             returnStatus = Wifi_SetParameterValue(LEVL_DML, TRUE);
@@ -1741,45 +1743,16 @@ CosaSecurityInitialize
                 sleep(1);
             }
         }
-
         if (Wifi_Get_Status(LEVL_DML) == TRUE)
         {
-            // Enable wifidatacollection feature
-            returnStatus = CosaSetSysCfgUlong(g_AdvWifiDataCollection, 1);
-            if (returnStatus != ANSC_STATUS_SUCCESS)
-            {
-                CcspTraceError(("%s: syscfg_set failure.\n", __FUNCTION__));
-            }
-            ValueASWIFIDCL_RFC = TRUE;
-            CcspTraceInfo(("AdvSecWifiDataCollection_RFCEnable:TRUE\n"));
+            CcspTraceInfo(("%s:%d %s is enabled\n", __FUNCTION__, __LINE__, LEVL_DML));
+            (void)CosaAdvWifiInitDataReadyMonitorStart();
         }
         else
         {
             CcspTraceError(("%s:%d %s is false even after setting to true\n", __FUNCTION__, __LINE__, LEVL_DML));
         }
     }
-
-    if ((g_pAdvSecAgent->pAdvSecUserSpace_RFC->bEnable == TRUE) &&
-        (Wifi_Get_Status(LEVL_DML) == TRUE))
-    {
-        g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable = ValueASWIFIDCL_RFC;
-    }
-    else
-    {
-        g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable = FALSE;
-    }
-#ifdef MLO_SUPPORTED
-    if (g_pAdvSecAgent->pLevl_RFC->bEnable == TRUE)
-    {
-        g_pAdvSecAgent->pDFMLO_RFC->bEnable = ValueDFMLO_RFC;
-    }
-    else
-    {
-        g_pAdvSecAgent->pDFMLO_RFC->bEnable = FALSE;
-    }
-#else
-    g_pAdvSecAgent->pDFMLO_RFC->bEnable = FALSE;
-#endif // MLO_SUPPORTED
 #else
     g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable = FALSE;
     g_pAdvSecAgent->pLevl_RFC->bEnable = FALSE;
@@ -2070,15 +2043,33 @@ ANSC_STATUS CosaNetworkIntelligenceDeactivate(ANSC_HANDLE hThisObject)
 #endif // NETWORK_INTELLIGENCE
 
 #ifdef WIFI_DATA_COLLECTION
+static bool g_wifiDataConsumerInited = false;
+static pthread_mutex_t g_wifiDataConsumerMutex = PTHREAD_MUTEX_INITIALIZER;
+
 ANSC_STATUS CosaAdvWifiDataConsumerInit(void)
 {
     ANSC_STATUS returnStatus = ANSC_STATUS_SUCCESS;
 
-    if (cujoagent_wifidatacollection_init(g_cujoagent_dcl) != 0)
+    pthread_mutex_lock(&g_wifiDataConsumerMutex);
+    if (g_wifiDataConsumerInited)
+    {
+        CcspTraceInfo(("%s: wifi data consumer already initialized\n", __FUNCTION__));
+    }
+    else if (Wifi_Get_Status(LEVL_DML) != TRUE)
+    {
+        returnStatus = ANSC_STATUS_FAILURE;
+        CcspTraceError(("%s: %s is not enabled, skipping wifi data collection init\n", __FUNCTION__, LEVL_DML));
+    }
+    else if (cujoagent_wifidatacollection_init(g_cujoagent_dcl) != 0)
     {
          returnStatus = ANSC_STATUS_FAILURE;
          CcspTraceError(("%s: failed to initialize wifi data collection\n", __FUNCTION__));
     }
+    else
+    {
+         g_wifiDataConsumerInited = true;
+    }
+    pthread_mutex_unlock(&g_wifiDataConsumerMutex);
 
     return returnStatus;
 }
@@ -2087,13 +2078,185 @@ ANSC_STATUS CosaAdvWifiDataConsumerDeInit(void)
 {
     ANSC_STATUS returnStatus = ANSC_STATUS_SUCCESS;
 
-    if (cujoagent_wifidatacollection_deinit(g_cujoagent_dcl, TRUE) != 0)
+    pthread_mutex_lock(&g_wifiDataConsumerMutex);
+    if (!g_wifiDataConsumerInited)
+    {
+        CcspTraceInfo(("%s: wifi data consumer not initialized\n", __FUNCTION__));
+    }
+    else if (cujoagent_wifidatacollection_deinit(g_cujoagent_dcl, TRUE) != 0)
     {
          returnStatus = ANSC_STATUS_FAILURE;
          CcspTraceError(("%s: failed to deinitialize wifi data collection\n", __FUNCTION__));
     }
+    else
+    {
+         g_wifiDataConsumerInited = false;
+    }
+    pthread_mutex_unlock(&g_wifiDataConsumerMutex);
 
     return returnStatus;
+}
+
+#define WIFI_INIT_DATA_READY_POLL_INTERVAL 1.0
+
+static pthread_mutex_t g_wifiInitMonitorMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_wifiInitMonitorCond = PTHREAD_COND_INITIALIZER;
+static bool g_wifiInitMonitorStarted = false;
+static bool g_wifiInitMonitorStopRequested = false;
+static bool g_wifiInitMonitorTidValid = false;
+static pthread_t g_wifiInitMonitorTid;
+static struct ev_loop *g_wifiInitMonitorLoop = NULL;
+static ev_async g_wifiInitStopWatcher;
+
+static void wifi_init_data_ready_apply(bool fileExists)
+{
+    if (fileExists)
+    {
+        CcspTraceInfo(("%s: %s created, initializing wifi data consumer\n", __FUNCTION__, WIFI_INIT_DATA_READY_FILE));
+        CosaAdvWifiDataConsumerInit();
+    }
+    else
+    {
+        CcspTraceInfo(("%s: %s deleted, deinitializing wifi data consumer\n", __FUNCTION__, WIFI_INIT_DATA_READY_FILE));
+        CosaAdvWifiDataConsumerDeInit();
+    }
+}
+
+static void wifi_init_data_ready_stat_cb(EV_P_ ev_stat *w, int revents)
+{
+    (void)loop;
+    (void)revents;
+
+    bool exists = (w->attr.st_nlink != 0);
+    bool existed = (w->prev.st_nlink != 0);
+
+    if (exists != existed)
+    {
+        wifi_init_data_ready_apply(exists);
+    }
+}
+
+static void wifi_init_data_ready_stop_cb(EV_P_ ev_async *w, int revents)
+{
+    (void)w;
+    (void)revents;
+
+    ev_break(EV_A_ EVBREAK_ALL);
+}
+
+static void* wifi_init_data_ready_monitor_thread(void *arg)
+{
+    (void)arg;
+    pthread_detach(pthread_self());
+    struct ev_loop *loop = ev_loop_new(0);
+    static ev_stat watcher;
+
+    if (!loop)
+    {
+        CcspTraceError(("%s: Failed to create libev event loop\n", __FUNCTION__));
+        pthread_mutex_lock(&g_wifiInitMonitorMutex);
+        g_wifiInitMonitorStarted = false;
+        g_wifiInitMonitorStopRequested = false;
+        pthread_cond_broadcast(&g_wifiInitMonitorCond);
+        pthread_mutex_unlock(&g_wifiInitMonitorMutex);
+        return NULL;
+    }
+
+    /* File may not exist yet; ev_stat handles that and reports creation */
+    ev_stat_init(&watcher, wifi_init_data_ready_stat_cb, WIFI_INIT_DATA_READY_FILE, WIFI_INIT_DATA_READY_POLL_INTERVAL);
+    ev_stat_start(loop, &watcher);
+    ev_async_init(&g_wifiInitStopWatcher, wifi_init_data_ready_stop_cb);
+    ev_async_start(loop, &g_wifiInitStopWatcher);
+
+    pthread_mutex_lock(&g_wifiInitMonitorMutex);
+    g_wifiInitMonitorLoop = loop;
+    g_wifiInitMonitorTid = pthread_self();
+    g_wifiInitMonitorTidValid = true;
+    bool stopRequested = g_wifiInitMonitorStopRequested;
+    pthread_mutex_unlock(&g_wifiInitMonitorMutex);
+
+    if (!stopRequested)
+    {
+        /* File may already exist before the watcher started */
+        if (watcher.attr.st_nlink != 0)
+        {
+            wifi_init_data_ready_apply(true);
+        }
+
+        /* A stop request sent while applying is delivered by the async watcher */
+        ev_run(loop, 0);
+    }
+
+    ev_async_stop(loop, &g_wifiInitStopWatcher);
+    ev_stat_stop(loop, &watcher);
+    ev_loop_destroy(loop);
+
+    pthread_mutex_lock(&g_wifiInitMonitorMutex);
+    g_wifiInitMonitorLoop = NULL;
+    g_wifiInitMonitorTidValid = false;
+    g_wifiInitMonitorStarted = false;
+    g_wifiInitMonitorStopRequested = false;
+    pthread_cond_broadcast(&g_wifiInitMonitorCond);
+    pthread_mutex_unlock(&g_wifiInitMonitorMutex);
+    return NULL;
+}
+
+void CosaAdvWifiInitDataReadyMonitorStop(void)
+{
+    pthread_mutex_lock(&g_wifiInitMonitorMutex);
+    if (!g_wifiInitMonitorStarted)
+    {
+        pthread_mutex_unlock(&g_wifiInitMonitorMutex);
+        return;
+    }
+
+    g_wifiInitMonitorStopRequested = true;
+    if (g_wifiInitMonitorLoop != NULL)
+    {
+        ev_async_send(g_wifiInitMonitorLoop, &g_wifiInitStopWatcher);
+    }
+
+    /* Do not wait for ourselves if called from the monitor thread */
+    if (!(g_wifiInitMonitorTidValid && pthread_equal(pthread_self(), g_wifiInitMonitorTid)))
+    {
+        while (g_wifiInitMonitorStarted)
+        {
+            pthread_cond_wait(&g_wifiInitMonitorCond, &g_wifiInitMonitorMutex);
+        }
+    }
+    pthread_mutex_unlock(&g_wifiInitMonitorMutex);
+    CcspTraceInfo(("%s: monitor thread stopped\n", __FUNCTION__));
+}
+
+ANSC_STATUS CosaAdvWifiInitDataReadyMonitorStart(void)
+{
+    pthread_t tid;
+    int err;
+
+    pthread_mutex_lock(&g_wifiInitMonitorMutex);
+    /* A stop is in progress; wait for the old thread to exit */
+    while (g_wifiInitMonitorStarted && g_wifiInitMonitorStopRequested)
+    {
+        pthread_cond_wait(&g_wifiInitMonitorCond, &g_wifiInitMonitorMutex);
+    }
+    if (g_wifiInitMonitorStarted)
+    {
+        pthread_mutex_unlock(&g_wifiInitMonitorMutex);
+        return ANSC_STATUS_SUCCESS;
+    }
+    g_wifiInitMonitorStarted = true;
+    pthread_mutex_unlock(&g_wifiInitMonitorMutex);
+
+    err = pthread_create(&tid, NULL, wifi_init_data_ready_monitor_thread, NULL);
+    if (err != 0)
+    {
+        CcspTraceError(("%s: Failed to create monitor thread\n", __FUNCTION__));
+        pthread_mutex_lock(&g_wifiInitMonitorMutex);
+        g_wifiInitMonitorStarted = false;
+        pthread_mutex_unlock(&g_wifiInitMonitorMutex);
+        return ANSC_STATUS_FAILURE;
+    }
+    return ANSC_STATUS_SUCCESS;
 }
 
 ANSC_STATUS CosaAdvWifiDataCollectionInit(ANSC_HANDLE hThisObject)
@@ -2102,43 +2265,46 @@ ANSC_STATUS CosaAdvWifiDataCollectionInit(ANSC_HANDLE hThisObject)
     ANSC_STATUS returnStatus = ANSC_STATUS_SUCCESS;
     errno_t rc = -1;
 
-    if ((Wifi_Get_Status(LEVL_DML) == TRUE) &&
-        (g_pAdvSecAgent->pAdvSecUserSpace_RFC->bEnable == TRUE) &&
-        (wifidcl_init_precheck() == RBUS_ERROR_SUCCESS))
+    if (access(WIFI_INIT_DATA_READY_FILE, F_OK) != 0)
     {
-        returnStatus = CosaAdvWifiDataConsumerInit();
-        if (ANSC_STATUS_SUCCESS != returnStatus)
-        {
-            return returnStatus;
-        }
-        rc = touch_file(ADVSEC_WIFIDCL_INIT_FILE_PATH);
-        if(rc != 0)
-        {
-            CcspTraceWarning(("Failed to touch %s", ADVSEC_WIFIDCL_INIT_FILE_PATH));
-        }
-
-        returnStatus = CosaSetSysCfgUlong(g_AdvWifiDataCollection, 1);
-        if (ANSC_STATUS_SUCCESS != returnStatus)
-        {
-            CcspTraceError(("%s: syscfg_set failure.\n", __FUNCTION__));
-            return returnStatus;
-        }
-
-        g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable = TRUE;
-
-        rc = v_secure_system(TEMP_DOWNLOAD_LOCATION"/usr/ccsp/advsec/start_adv_security.sh -enableWifiDCL &");
-        if (!WIFEXITED(rc) || WEXITSTATUS(rc) != 0)
-        {
-           CcspTraceError(("%s: -enableWifiDCL failed rc = %d\n", __FUNCTION__, WEXITSTATUS(rc)));
-        }
-
-        CcspTraceWarning(("AdvSecWifiDataCollection_RFCEnable:TRUE\n"));
+        CcspTraceError(("%s:%d %s not present\n", __FUNCTION__, __LINE__, WIFI_INIT_DATA_READY_FILE));
+        return ANSC_STATUS_FAILURE;
     }
-    else
+
+    if (Wifi_Get_Status(LEVL_DML) == FALSE)
     {
-        CcspTraceWarning(("Levl RFC not enabled\n"));
-        returnStatus = ANSC_STATUS_FAILURE;
+        CcspTraceError(("%s:%d %s is not enabled\n", __FUNCTION__, __LINE__, LEVL_DML));
+        return ANSC_STATUS_FAILURE;
     }
+
+    returnStatus = CosaAdvWifiInitDataReadyMonitorStart();
+    if (ANSC_STATUS_SUCCESS != returnStatus)
+    {
+        return returnStatus;
+    }
+
+    returnStatus = CosaSetSysCfgUlong(g_AdvWifiDataCollection, 1);
+    if (ANSC_STATUS_SUCCESS != returnStatus)
+    {
+        CcspTraceError(("%s: syscfg_set failure.\n", __FUNCTION__));
+        return returnStatus;
+    }
+
+    g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable = TRUE;
+
+    rc = touch_file(ADVSEC_WIFIDCL_INIT_FILE_PATH);
+    if(rc != 0)
+    {
+        CcspTraceWarning(("Failed to touch %s", ADVSEC_WIFIDCL_INIT_FILE_PATH));
+    }
+
+    rc = v_secure_system(TEMP_DOWNLOAD_LOCATION"/usr/ccsp/advsec/start_adv_security.sh -enableWifiDCL &");
+    if (!WIFEXITED(rc) || WEXITSTATUS(rc) != 0)
+    {
+       CcspTraceError(("%s: -enableWifiDCL failed rc = %d\n", __FUNCTION__, WEXITSTATUS(rc)));
+    }
+
+    CcspTraceWarning(("AdvSecWifiDataCollection_RFCEnable:TRUE\n"));
     return returnStatus;
 }
 
@@ -2147,6 +2313,8 @@ ANSC_STATUS CosaAdvWifiDataCollectionDeInit(ANSC_HANDLE hThisObject)
     UNREFERENCED_PARAMETER(hThisObject);
     ANSC_STATUS returnStatus = ANSC_STATUS_SUCCESS;
     errno_t rc = -1;
+
+    CosaAdvWifiInitDataReadyMonitorStop();
 
     returnStatus = CosaAdvWifiDataConsumerDeInit();
     if (ANSC_STATUS_SUCCESS != returnStatus)
@@ -2186,14 +2354,12 @@ ANSC_STATUS CosaAdvSecInit()
     errno_t rc = -1;
 
     if ((g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable == 1) &&
-        (Wifi_Get_Status(LEVL_DML) == TRUE) &&
-        (wifidcl_init_precheck() == RBUS_ERROR_SUCCESS))
+        (Wifi_Get_Status(LEVL_DML) == TRUE))
     {
-        returnStatus = CosaAdvWifiDataConsumerInit();
+        returnStatus = CosaAdvWifiInitDataReadyMonitorStart();
         if (returnStatus != ANSC_STATUS_SUCCESS)
         {
-            CcspTraceWarning(("%s: failed to initialize wifi data collection\n", __FUNCTION__));
-            g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable = 0;
+            CcspTraceWarning(("%s: failed to start wifi init data ready monitor thread\n", __FUNCTION__));
         }
         else
         {
@@ -2203,11 +2369,6 @@ ANSC_STATUS CosaAdvSecInit()
                 CcspTraceWarning(("Failed to touch %s", ADVSEC_WIFIDCL_INIT_FILE_PATH));
             }
         }
-    }
-    else
-    {
-        // To avoid de-initialize wifi data collection
-        g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable = 0;
     }
 #endif
     ret = v_secure_system(TEMP_DOWNLOAD_LOCATION"/usr/ccsp/advsec/start_adv_security.sh -enable &");
@@ -2228,6 +2389,8 @@ ANSC_STATUS CosaAdvSecDeInit()
 #ifdef WIFI_DATA_COLLECTION
     if (g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable == 1)
     {
+        CosaAdvWifiInitDataReadyMonitorStop();
+
         returnStatus = CosaAdvWifiDataConsumerDeInit();
         if (returnStatus != ANSC_STATUS_SUCCESS)
         {
@@ -3744,12 +3907,9 @@ ANSC_STATUS CosaLevlInit(ANSC_HANDLE hThisObject)
     bool wifidcl_inited = FALSE;
     int levl_init_count = 0;
 
-    int ret = 0;
-
-    ret = wifidcl_init_precheck();
-    if (ret != RBUS_ERROR_SUCCESS)
+    if (access(WIFI_INIT_DATA_READY_FILE, F_OK) != 0)
     {
-        CcspTraceError(("%s:%d WiFi webconfig init data RBUS get failed\n", __FUNCTION__, __LINE__));
+        CcspTraceError(("%s:%d %s not present\n", __FUNCTION__, __LINE__, WIFI_INIT_DATA_READY_FILE));
         return ANSC_STATUS_FAILURE;
     }
 
@@ -3785,12 +3945,6 @@ ANSC_STATUS CosaLevlInit(ANSC_HANDLE hThisObject)
     // Enable Device.DeviceInfo.X_RDKCENTRAL-COM_RFC.Feature.WifiDataCollection.Enable if disabled
     if (g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable == FALSE)
     {
-        returnStatus = CosaAdvWifiDataConsumerInit();
-        if (ANSC_STATUS_SUCCESS != returnStatus)
-        {
-            CcspTraceError(("%s:%d CosaAdvWifiDataConsumerInit failed\n", __FUNCTION__, __LINE__));
-            return returnStatus;
-        }
         rc = touch_file(ADVSEC_WIFIDCL_INIT_FILE_PATH);
         if (rc != 0)
         {
@@ -3816,6 +3970,11 @@ ANSC_STATUS CosaLevlInit(ANSC_HANDLE hThisObject)
     }
 
     g_pAdvSecAgent->pLevl_RFC->bEnable = TRUE;
+    returnStatus = CosaAdvWifiInitDataReadyMonitorStart();
+    if (ANSC_STATUS_SUCCESS != returnStatus)
+    {
+        return returnStatus;
+    }
     if (wifidcl_inited)
     {
         rc = v_secure_system(TEMP_DOWNLOAD_LOCATION"/usr/ccsp/advsec/start_adv_security.sh -enableLEVL_R &");

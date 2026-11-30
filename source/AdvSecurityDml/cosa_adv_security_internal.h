@@ -266,7 +266,6 @@ COSA_DATAMODEL_AGENT,  *PCOSA_DATAMODEL_AGENT;
 ANSC_STATUS Wifi_GetParameterValue(const char *pParamName, char *pReturnVal, size_t retValSize);
 ANSC_STATUS Wifi_SetParameterValue(const char *paramName, bool bValue);
 BOOL Wifi_Get_Status(const char *pParamName);
-int wifidcl_init_precheck(void);
 #endif // WIFI_DATA_COLLECTION
 
 void advsec_handle_sysevent_notification(char *event, char *val);
@@ -644,6 +643,10 @@ CosaNetworkIntelligenceDeactivate
 #endif // NETWORK_INTELLIGENCE
 
 #ifdef WIFI_DATA_COLLECTION
+#define WIFI_INIT_DATA_READY_FILE "/tmp/wifi_init_data_ready"
+ANSC_STATUS CosaAdvWifiInitDataReadyMonitorStart(void);
+void CosaAdvWifiInitDataReadyMonitorStop(void);
+
 ANSC_STATUS
 CosaAdvWifiDataCollectionInit
     (
