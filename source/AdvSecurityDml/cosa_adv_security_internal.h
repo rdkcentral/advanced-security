@@ -644,11 +644,8 @@ CosaNetworkIntelligenceDeactivate
 
 #ifdef WIFI_DATA_COLLECTION
 #define WIFI_INIT_DATA_READY_FILE "/tmp/wifi_init_data_ready"
-ANSC_STATUS CosaAdvWifiInitDataReadyMonitorStart(void);
 ANSC_STATUS CosaAdvWifiDataConsumerInit(void);
 ANSC_STATUS CosaAdvWifiLevlDmlEnable(void);
-void CosaAdvWifiLevlEnableThreadStop(void);
-void CosaAdvWifiInitDataReadyMonitorStop(void);
 
 ANSC_STATUS
 CosaAdvWifiDataCollectionInit
