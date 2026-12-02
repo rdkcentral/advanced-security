@@ -101,7 +101,6 @@
 #define ADVSEC_CONFIG_PARAMS_HW_PATH "/tmp/advsec_config_params/HWVER"
 #define ADVSEC_CONFIG_PARAMS_CM_MAC_PATH "/tmp/advsec_config_params/CMMAC"
 #define ADVSEC_INITIALIZED_FILE_PATH "/tmp/advsec_initialized"
-#define ADVSEC_WIFIDCL_INIT_FILE_PATH "/tmp/advsec_wifidcl_init"
 #define ADVSEC_NETWORKINTELLIGENCE_ACTIVATED_PATH "/tmp/advsec_networkintelligence_activated"
 #define ADVSEC_CLOUD_HOST "/tmp/advsec_cloud_host"
 #define ADVSEC_CLOUD_IP "/tmp/advsec_cloud_ipv4"
@@ -2090,10 +2089,6 @@ ANSC_STATUS CosaAdvWifiDataConsumerInit(void)
     else
     {
          g_wifiDataConsumerInited = true;
-         if (touch_file(ADVSEC_WIFIDCL_INIT_FILE_PATH) != 0)
-         {
-              CcspTraceWarning(("Failed to touch %s\n", ADVSEC_WIFIDCL_INIT_FILE_PATH));
-         }
     }
     pthread_mutex_unlock(&g_wifiDataConsumerMutex);
 
@@ -2117,10 +2112,6 @@ ANSC_STATUS CosaAdvWifiDataConsumerDeInit(void)
     else
     {
          g_wifiDataConsumerInited = false;
-         if (unlink(ADVSEC_WIFIDCL_INIT_FILE_PATH) != 0 && errno != ENOENT)
-         {
-             CcspTraceWarning(("Failed to remove %s: errno=%d\n", ADVSEC_WIFIDCL_INIT_FILE_PATH, errno));
-         }
     }
     pthread_mutex_unlock(&g_wifiDataConsumerMutex);
 
@@ -2203,6 +2194,14 @@ ANSC_STATUS CosaAdvSecInit()
 {
     ANSC_STATUS  returnStatus = ANSC_STATUS_SUCCESS;
     int ret = 0;
+    ret = v_secure_system(TEMP_DOWNLOAD_LOCATION"/usr/ccsp/advsec/start_adv_security.sh -enable &");
+    if(ret !=0)
+    {
+         CcspTraceWarning(("Failure in executing command via v_secure_system. ret val: %d \n", ret));
+    }
+
+    g_pAdvSecAgent->bEnable = TRUE;
+    returnStatus = CosaSetSysCfgUlong(g_DeviceFingerPrintEnabled, 1);
 #ifdef WIFI_DATA_COLLECTION
     BOOL levlEnabled = FALSE;
     if ((g_pAdvSecAgent->pAdvWifiDataCollection_RFC->bEnable == TRUE) || (g_pAdvSecAgent->pLevl_RFC->bEnable == TRUE))
@@ -2239,14 +2238,6 @@ ANSC_STATUS CosaAdvSecInit()
         }
     }
 #endif
-    ret = v_secure_system(TEMP_DOWNLOAD_LOCATION"/usr/ccsp/advsec/start_adv_security.sh -enable &");
-    if(ret !=0)
-    {
-         CcspTraceWarning(("Failure in executing command via v_secure_system. ret val: %d \n", ret));
-    }
-
-    g_pAdvSecAgent->bEnable = TRUE;
-    returnStatus = CosaSetSysCfgUlong(g_DeviceFingerPrintEnabled, 1);
     return returnStatus;
 }
 

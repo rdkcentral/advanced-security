@@ -729,13 +729,11 @@ disable_dfmlo()
 
 enable_wifidatacollection()
 {
-    if [ -f $ADVSEC_WIFIDCL_INIT_PATH ]; then
-        touch $ADVSEC_WIFIDATACOLLECTION_ENABLED_PATH
-        echo_t ${ADV_WIFIDATACOLLECTION_RFC_ENABLE_LOG} >> ${ADVSEC_AGENT_LOG_PATH}
+    touch $ADVSEC_WIFIDATACOLLECTION_ENABLED_PATH
+    echo_t ${ADV_WIFIDATACOLLECTION_RFC_ENABLE_LOG} >> ${ADVSEC_AGENT_LOG_PATH}
 
-        if [ "$1" = "RR" ]; then
-            advsec_restart_agent "AgentWifiDataCollection_RFC_Enabled"
-        fi
+    if [ "$1" = "RR" ]; then
+        advsec_restart_agent "AgentWifiDataCollection_RFC_Enabled"
     fi
 }
 
@@ -751,16 +749,14 @@ disable_wifidatacollection()
 
 enable_levl()
 {
-    if [ -f $ADVSEC_WIFIDCL_INIT_PATH ]; then
-        touch $ADVSEC_LEVL_ENABLED_PATH
-        echo_t ${ADV_LEVL_RFC_ENABLE_LOG} >> ${ADVSEC_AGENT_LOG_PATH}
+    touch $ADVSEC_LEVL_ENABLED_PATH
+    echo_t ${ADV_LEVL_RFC_ENABLE_LOG} >> ${ADVSEC_AGENT_LOG_PATH}
 
-        if [ "$1" = "RR" ]; then
-            advsec_restart_agent "Levl_RFC_Enabled"
-        fi
-        if [ "$2" = "FR" ]; then
-            do_firewall_restart
-        fi
+    if [ "$1" = "RR" ]; then
+        advsec_restart_agent "Levl_RFC_Enabled"
+    fi
+    if [ "$2" = "FR" ]; then
+        do_firewall_restart
     fi
 }
 
