@@ -1,6 +1,6 @@
 #include "cujoagent_dcl_api.h"
 
-static gid_t cujoagent_get_group_id(const char *group_name) {
+gid_t cujoagent_get_group_id(const char *group_name) {
   if (!group_name || *group_name == '\0') {
     CcspTraceError(("Invalid group name\n"));
     return (gid_t)-1;
@@ -56,8 +56,8 @@ static int cujoagent_dir_component(const char *path, mode_t mode,
   return 0;
 }
 
-static int cujoagent_mkdir_parents(const char *path, mode_t mode,
-                                   gid_t group_id) {
+int cujoagent_mkdir_parents(const char *path, mode_t mode,
+                            gid_t group_id) {
   if (!path || *path == '\0') {
     CcspTraceError(("Invalid directory path\n"));
     return -1;

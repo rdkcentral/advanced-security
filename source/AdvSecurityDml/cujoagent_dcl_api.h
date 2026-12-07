@@ -303,6 +303,8 @@ struct consumer {
 
 extern cujoagent_wifi_consumer_t *g_cujoagent_dcl;
 
+gid_t cujoagent_get_group_id(const char *group_name);
+int cujoagent_mkdir_parents(const char *path, mode_t mode, gid_t group_id);
 int cujoagent_wifidatacollection_init(cujoagent_wifi_consumer_t *consumer);
 int cujoagent_wifidatacollection_deinit(cujoagent_wifi_consumer_t *consumer, bool do_rbus_event_unsubscribe);
 #endif
