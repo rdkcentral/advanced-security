@@ -469,6 +469,17 @@ advsec_restart_agent() {
         advsec_start_agent
         advsec_wait_for_agent 30
 
+        if [ ${EXIT_STATUS} -ne 0 ]; then
+            if [ -n "$(advsec_is_alive ${CUJO_AGENT})" ]; then
+                echo_t "${CUJO_AGENT_LOG} is not responding, force killing and exiting..." >> ${ADVSEC_AGENT_LOG_PATH}
+                killall -9 cujo-agent
+            else
+                echo_t "${CUJO_AGENT_LOG} is not active...exiting..." >> ${ADVSEC_AGENT_LOG_PATH}
+            fi
+            rm $ADVSEC_INITIALIZING
+            exit 0
+        fi
+
         if [ -e ${ADVSEC_DF_ENABLED_PATH} ]
         then
                 advsec_agent_start_fp
