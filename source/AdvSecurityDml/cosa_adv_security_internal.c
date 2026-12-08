@@ -101,7 +101,6 @@
 #define ADVSEC_CONFIG_PARAMS_HW_PATH "/tmp/advsec_config_params/HWVER"
 #define ADVSEC_CONFIG_PARAMS_CM_MAC_PATH "/tmp/advsec_config_params/CMMAC"
 #define ADVSEC_INITIALIZED_FILE_PATH "/tmp/advsec_initialized"
-#define ADVSEC_WIFIDCL_INIT_FILE_PATH "/tmp/advsec_wifidcl_init"
 #define ADVSEC_NETWORKINTELLIGENCE_ACTIVATED_PATH "/tmp/advsec_networkintelligence_activated"
 #define ADVSEC_CLOUD_HOST "/tmp/advsec_cloud_host"
 #define ADVSEC_CLOUD_IP "/tmp/advsec_cloud_ipv4"
@@ -2090,10 +2089,6 @@ ANSC_STATUS CosaAdvWifiDataConsumerInit(void)
     else
     {
          g_wifiDataConsumerInited = true;
-         if (touch_file(ADVSEC_WIFIDCL_INIT_FILE_PATH) != 0)
-         {
-             CcspTraceWarning(("%s: failed to touch %s\n", __FUNCTION__, ADVSEC_WIFIDCL_INIT_FILE_PATH));
-         }
     }
     pthread_mutex_unlock(&g_wifiDataConsumerMutex);
 
@@ -2117,10 +2112,6 @@ ANSC_STATUS CosaAdvWifiDataConsumerDeInit(void)
     else
     {
          g_wifiDataConsumerInited = false;
-         if (unlink(ADVSEC_WIFIDCL_INIT_FILE_PATH) != 0 && errno != ENOENT)
-         {
-             CcspTraceWarning(("%s: failed to remove %s: errno=%d\n", __FUNCTION__, ADVSEC_WIFIDCL_INIT_FILE_PATH, errno));
-         }
     }
     pthread_mutex_unlock(&g_wifiDataConsumerMutex);
 
