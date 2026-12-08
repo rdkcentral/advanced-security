@@ -77,6 +77,7 @@ export ADVSEC_LEVL_ENABLED_PATH=/tmp/advsec_levl_enabled
 export ADVSEC_AGENT_ENABLED_PATH=/tmp/advsec_agent_enabled
 export ADVSEC_SAFEBROWSING_ENABLED_PATH=/tmp/advsec_safebrowsing_enabled
 export ADVSEC_CUJOTELEMETRYWIFIFP_ENABLED_PATH=/tmp/advsec_cujotelemetrywififp_enabled
+export ADVSEC_WIFIDCL_INIT_PATH=/tmp/advsec_wifidcl_init
 
 export CUJO_AGENT_RULES_V4_PATH=/tmp/.cujo-agent-rules
 export CUJO_AGENT_RULES_V6_PATH=/tmp/.cujo-agent-rules_v6
