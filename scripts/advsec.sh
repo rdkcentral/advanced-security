@@ -476,6 +476,8 @@ advsec_restart_agent() {
             else
                 echo_t "${CUJO_AGENT_LOG} is not active...exiting..." >> ${ADVSEC_AGENT_LOG_PATH}
             fi
+            stop_ni_service
+            advsec_cleanup_config_agent
             rm $ADVSEC_INITIALIZING
             exit 0
         fi
