@@ -289,7 +289,7 @@ start_agent_services()
     if [ ${EXIT_STATUS} -ne 0 ]; then
         if [ -n "$(advsec_is_alive ${CUJO_AGENT})" ]; then
             echo_t "${CUJO_AGENT_LOG} is not responding, force killing and exiting..." >> ${ADVSEC_AGENT_LOG_PATH}
-            killall -9 ${CUJO_AGENT}
+            advsec_stop_agent
         else
             echo_t "${CUJO_AGENT_LOG} is not active...exiting..." >> ${ADVSEC_AGENT_LOG_PATH}
         fi
