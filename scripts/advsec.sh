@@ -485,6 +485,8 @@ advsec_restart_agent() {
             return 1
         fi
 
+        touch "$ADVSEC_INITIALIZED"
+
         if [ -e ${ADVSEC_DF_ENABLED_PATH} ]
         then
                 advsec_agent_start_fp
