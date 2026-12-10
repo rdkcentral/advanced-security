@@ -180,6 +180,35 @@ advsec_start_agent()
     fi
 }
 
+advsec_agent_status_running()
+{
+    local pid WAITED tries
+    ${RUNTIME_DIR}/bin/cujo-agent-status running &
+    pid=$!
+    WAITED=0
+    while kill -0 "$pid" 2>/dev/null && [ ${WAITED} -lt 5 ]; do
+        sleep 1
+        WAITED=$((WAITED + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        echo_t "cujo-agent-status hung for more than 5 seconds, killing pid=${pid}"
+        tries=1
+        while kill -0 "$pid" 2>/dev/null; do
+            tries=$((tries + 1))
+            if [ $tries -ge 4 ]; then
+                kill -9 "$pid"
+            else
+                kill "$pid"
+            fi
+            sleep 1
+        done
+        wait "$pid" 2>/dev/null
+        return 2
+    fi
+    wait "$pid"
+    return $?
+}
+
 advsec_wait_for_agent()
 {
     if [ "$1" != "" ]; then
@@ -188,13 +217,13 @@ advsec_wait_for_agent()
         TIMEOUT=60
     fi
     sleep $TIMEOUT
-    ${RUNTIME_DIR}/bin/cujo-agent-status running
+    advsec_agent_status_running
     EXIT_STATUS=$?
     RETRY_CNT=5
     while [ ${EXIT_STATUS} -ne 0 ] && [ ${RETRY_CNT} -gt 0 ]; do
         echo_t "${CUJO_AGENT_LOG} is not active...keep waiting...iteration=$RETRY_CNT"
         sleep 5s
-        ${RUNTIME_DIR}/bin/cujo-agent-status running
+        advsec_agent_status_running
         EXIT_STATUS=$?
         (( RETRY_CNT-- ))
     done
