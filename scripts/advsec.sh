@@ -219,7 +219,7 @@ advsec_wait_for_agent()
     sleep $TIMEOUT
     advsec_agent_status_running
     EXIT_STATUS=$?
-    RETRY_CNT=5
+    RETRY_CNT=3
     while [ ${EXIT_STATUS} -ne 0 ] && [ ${RETRY_CNT} -gt 0 ]; do
         echo_t "${CUJO_AGENT_LOG} is not active...keep waiting...iteration=$RETRY_CNT"
         sleep 5s
