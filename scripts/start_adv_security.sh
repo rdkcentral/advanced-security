@@ -294,6 +294,10 @@ start_agent_services()
             echo_t "${CUJO_AGENT_LOG} is not active...exiting..." >> ${ADVSEC_AGENT_LOG_PATH}
         fi
         stop_ni_service
+        touch $ADVSEC_AGENT_SHUTDOWN_COMPLETE
+        if [ -f $ADVSEC_INITIALIZED ]; then
+            rm $ADVSEC_INITIALIZED
+        fi
         rm $ADVSEC_INITIALIZING
         exit 0
     fi
