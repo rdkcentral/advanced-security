@@ -46,6 +46,7 @@ export AGENT_HIBERNATION_PRINT=ADVSEC_AGENT_HIBERNATION_STATUS:
 export ADV_PARENTAL_CONTROL_NUMBER_OF_ACTIVE_MACS_PRINT=ADV_PARENTAL_CONTROL_NUMBER_OF_ACTIVE_MACS:
 export ADVSEC_INITIALIZING=/tmp/advsec_initializing
 export ADVSEC_INITIALIZED=/tmp/advsec_initialized
+export ADVSEC_ENABLE_REQUESTED=/tmp/advsec_enable_requested
 export ADVSEC_AGENT_SHUTDOWN=/tmp/advsec_agent_shutdown
 export ADVSEC_AGENT_SHUTDOWN_COMPLETE=/tmp/advsec_agent_shutdown_complete
 export ADVSEC_DF_ENABLED_PATH=/tmp/advsec_df_enabled
@@ -167,8 +168,17 @@ advsec_is_agent_installed()
     fi
 }
 
+advsec_is_bridge_mode()
+{
+    [ "$(syscfg get bridge_mode)" = "2" ]
+}
+
 advsec_start_agent()
 {
+    if advsec_is_bridge_mode; then
+        echo_t "Device is in Bridge Mode, not starting ${CUJO_AGENT_LOG}" >> $ADVSEC_AGENT_LOG_PATH
+        return 1
+    fi
     ADV_AGENT_PID=$(advsec_is_alive ${CUJO_AGENT})
     if [ "${ADV_AGENT_PID}" = "" ] ; then
         echo_t "Starting ${CUJO_AGENT_LOG}..."
@@ -472,7 +482,18 @@ stop_ni_service()
 }
 
 advsec_restart_agent() {
+    if advsec_is_bridge_mode; then
+        echo_t "[ADVSEC] Device is in Bridge Mode, not restarting ${CUJO_AGENT_LOG}" >> ${ADVSEC_AGENT_LOG_PATH}
+        return 1
+    fi
     if [ ! -f $ADVSEC_INITIALIZING ]; then
+        local was_initialized=0 recovering_init=0
+        [ -f $ADVSEC_INITIALIZED ] && was_initialized=1
+        # Marker files do not exist if the initial -enable never completed, so
+        # apply the configured features, but only if advsec was enabled.
+        if [ ${was_initialized} -eq 0 ] && [ -e ${ADVSEC_ENABLE_REQUESTED} ]; then
+            recovering_init=1
+        fi
         touch $ADVSEC_INITIALIZING
         if [ "$1" != "" ]; then
             echo_t "[ADVSEC] Restarting ${CUJO_AGENT_LOG} due to $1..." >> ${ADVSEC_AGENT_LOG_PATH}
@@ -514,31 +535,36 @@ advsec_restart_agent() {
             return 1
         fi
 
-        touch "$ADVSEC_INITIALIZED"
-
-        if [ -e ${ADVSEC_DF_ENABLED_PATH} ]
+        if [ -e ${ADVSEC_DF_ENABLED_PATH} ] || { [ ${recovering_init} -eq 1 ] && [ "$DF_ENABLED" = "1" ]; }
         then
                 advsec_agent_start_fp
+                [ ${recovering_init} -eq 1 ] && echo_t "Device_Finger_Printing_enabled:true"
         fi
 
-        if [ -e ${SAFEBRO_ENABLE} ]
+        if [ -e ${SAFEBRO_ENABLE} ] || { [ ${recovering_init} -eq 1 ] && [ "$ADVSEC_SB_ENABLED" = "1" ]; }
         then
                 advsec_agent_start_sb
+                [ ${recovering_init} -eq 1 ] && echo_t "ADV_SECURITY_SAFE_BROWSING_ENABLE"
         fi
-        if [ -e ${SOFTFLOWD_ENABLE} ]
+        if [ -e ${SOFTFLOWD_ENABLE} ] || { [ ${recovering_init} -eq 1 ] && [ "$ADVSEC_SF_ENABLED" = "1" ]; }
         then
                 advsec_agent_start_sf
+                [ ${recovering_init} -eq 1 ] && echo_t "ADV_SECURITY_SOFTFLOWD_ENABLE"
         fi
 
-        if [ -e ${ADV_PARENTAL_CONTROL_PATH} ] && [ "$ADV_PC_RFC_ENABLED" = "1" ]
+        if { [ -e ${ADV_PARENTAL_CONTROL_PATH} ] || { [ ${recovering_init} -eq 1 ] && [ "$ADV_PC_ENABLED" = "1" ]; }; } && [ "$ADV_PC_RFC_ENABLED" = "1" ]
         then
                start_adv_parental_control
+               [ ${recovering_init} -eq 1 ] && echo_t ${ADV_PARENTAL_CONTROL_ACTIVATED_LOG} >> ${ADVSEC_AGENT_LOG_PATH}
         fi
 
-        if [ -e ${PRIVACY_PROTECTION_PATH} ] && [ "$PRIVACY_PROTECTION_RFC_ENABLED" = "1" ]
+        if { [ -e ${PRIVACY_PROTECTION_PATH} ] || { [ ${recovering_init} -eq 1 ] && [ "$PRIVACY_PROTECTION_ENABLED" = "1" ]; }; } && [ "$PRIVACY_PROTECTION_RFC_ENABLED" = "1" ]
         then
                start_privacy_protection
+               [ ${recovering_init} -eq 1 ] && echo_t ${PRIVACY_PROTECTION_ACTIVATED_LOG} >> ${ADVSEC_AGENT_LOG_PATH}
         fi
+
+        touch "$ADVSEC_INITIALIZED"
 
         rm $ADVSEC_INITIALIZING
     fi

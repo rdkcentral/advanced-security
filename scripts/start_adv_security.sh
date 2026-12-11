@@ -47,6 +47,7 @@ then
     fi
 
     touch $ADVSEC_INITIALIZING
+    touch $ADVSEC_ENABLE_REQUESTED
 
     if [ -f $DAEMONS_HIBERNATING ]; then
         rm $DAEMONS_HIBERNATING
@@ -200,6 +201,8 @@ then
         rm $ADVSEC_INITIALIZING
     fi
 
+    rm -f $ADVSEC_ENABLE_REQUESTED
+
     if [ -f $SOFTFLOWD_ENABLE ]; then
         rm $SOFTFLOWD_ENABLE
     fi
@@ -292,6 +295,9 @@ start_agent_services()
             advsec_stop_agent
         else
             echo_t "${CUJO_AGENT_LOG} is not active...exiting..." >> ${ADVSEC_AGENT_LOG_PATH}
+        fi
+        if [ -f $ADVSEC_INITIALIZED ]; then
+            rm $ADVSEC_INITIALIZED
         fi
         stop_ni_service
         rm $ADVSEC_INITIALIZING
