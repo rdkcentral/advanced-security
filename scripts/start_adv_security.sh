@@ -287,8 +287,16 @@ start_agent_services()
     advsec_wait_for_agent
 
     if [ ${EXIT_STATUS} -ne 0 ]; then
-        echo_t "${CUJO_AGENT_LOG} is not active...exiting..." >> ${ADVSEC_AGENT_LOG_PATH}
-        rm $ADVSEC_INITIALIZING
+        if [ -n "$(advsec_is_alive ${CUJO_AGENT})" ]; then
+            echo_t "${CUJO_AGENT_LOG} is not responding, force killing and exiting..." >> ${ADVSEC_AGENT_LOG_PATH}
+            advsec_stop_agent
+        else
+            echo_t "${CUJO_AGENT_LOG} is not active...exiting..." >> ${ADVSEC_AGENT_LOG_PATH}
+        fi
+        stop_ni_service
+        advsec_cleanup_config_agent
+        rm -f "$ADVSEC_INITIALIZED" "$ADVSEC_INITIALIZING"
+        touch "$ADVSEC_AGENT_SHUTDOWN_COMPLETE"
         exit 0
     fi
 
