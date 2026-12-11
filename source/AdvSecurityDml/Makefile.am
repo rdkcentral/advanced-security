@@ -31,11 +31,11 @@ libdmlasecurity_la_LDFLAGS = -lccsp_common -lsyscfg -lsysevent -lwebconfig_frame
 if WIFI_DATA_COLLECTION
 libdmlasecurity_la_CPPFLAGS += -DDML_SUPPORT -DWIFI_DATA_COLLECTION
 libdmlasecurity_la_SOURCES += cujoagent_dcl_api.c
-libdmlasecurity_la_LDFLAGS += -lwifi_webconfig
+libdmlasecurity_la_LDFLAGS += -lwifi_transportprotocolanalyser
 endif
 
 if NETWORK_INTELLIGENCE
 libdmlasecurity_la_CPPFLAGS += -DDML_SUPPORT -DNETWORK_INTELLIGENCE
 libdmlasecurity_la_SOURCES += cosa_network_intelligence_webconfig.c networkintelligence_param.c
-libdmlasecurity_la_LDFLAGS += -lwifi_webconfig
+libdmlasecurity_la_LDFLAGS += -lwifi_transportprotocolanalyser
 endif
