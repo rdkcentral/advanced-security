@@ -284,9 +284,7 @@ advsec_agent_stop_sf()
 
 start_adv_parental_control()
 {
-    if [ "$MODEL_NUM" = "TG1682G" ] || [ "$MODEL_NUM" = "DPC3941" ] || [ "$MODEL_NUM" = "TG3482G" ] || [ "$MODEL_NUM" = "TG4482A" ] || [ "$MODEL_NUM" = "SR203" ] || [ "$MODEL_NUM" = "VTER11QEL" ]; then
-        sysctl -w net.netfilter.nf_conntrack_acct=1
-    fi
+    sysctl -w net.netfilter.nf_conntrack_acct=1
 
     ${RUNTIME_DIR}/bin/${CUJO_AGENT}-feature on "apptracker" 2>&1 >> $ADVSEC_AGENT_LOG_PATH
     touch ${ADV_PARENTAL_CONTROL_PATH}
@@ -294,9 +292,9 @@ start_adv_parental_control()
 
 stop_adv_parental_control()
 {
-    if [ "$MODEL_NUM" = "TG1682G" ] || [ "$MODEL_NUM" = "DPC3941" ] || [ "$MODEL_NUM" = "TG3482G" ] || [ "$MODEL_NUM" = "TG4482A" ] || [ "$MODEL_NUM" = "SR203" ] || [ "$MODEL_NUM" = "VTER11QEL" ]; then
-        sysctl -w net.netfilter.nf_conntrack_acct=0
-    fi
+    # Disabling nf_conntrack_acct would affect other components relying on it,
+    # so it is intentionally not unset when advanced parental control is disabled.
+    # sysctl -w net.netfilter.nf_conntrack_acct=0
     if [ -e ${ADV_PARENTAL_CONTROL_PATH} ];then
         ${RUNTIME_DIR}/bin/${CUJO_AGENT}-feature off "apptracker" 2>&1 >> $ADVSEC_AGENT_LOG_PATH
         rm ${ADV_PARENTAL_CONTROL_PATH}
