@@ -179,6 +179,35 @@ advsec_start_agent()
     fi
 }
 
+advsec_agent_status_running()
+{
+    local pid WAITED tries
+    ${RUNTIME_DIR}/bin/cujo-agent-status running &
+    pid=$!
+    WAITED=0
+    while kill -0 "$pid" 2>/dev/null && [ ${WAITED} -lt 5 ]; do
+        sleep 1
+        WAITED=$((WAITED + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        echo_t "cujo-agent-status hung for more than 5 seconds, killing pid=${pid}"
+        tries=1
+        while kill -0 "$pid" 2>/dev/null; do
+            tries=$((tries + 1))
+            if [ $tries -ge 4 ]; then
+                kill -9 "$pid"
+            else
+                kill "$pid"
+            fi
+            sleep 1
+        done
+        wait "$pid" 2>/dev/null
+        return 2
+    fi
+    wait "$pid"
+    return $?
+}
+
 advsec_wait_for_agent()
 {
     if [ "$1" != "" ]; then
@@ -187,13 +216,13 @@ advsec_wait_for_agent()
         TIMEOUT=60
     fi
     sleep $TIMEOUT
-    ${RUNTIME_DIR}/bin/cujo-agent-status running
+    advsec_agent_status_running
     EXIT_STATUS=$?
-    RETRY_CNT=5
+    RETRY_CNT=3
     while [ ${EXIT_STATUS} -ne 0 ] && [ ${RETRY_CNT} -gt 0 ]; do
         echo_t "${CUJO_AGENT_LOG} is not active...keep waiting...iteration=$RETRY_CNT"
         sleep 5s
-        ${RUNTIME_DIR}/bin/cujo-agent-status running
+        advsec_agent_status_running
         EXIT_STATUS=$?
         (( RETRY_CNT-- ))
     done
@@ -254,9 +283,7 @@ advsec_agent_stop_sf()
 
 start_adv_parental_control()
 {
-    if [ "$MODEL_NUM" = "TG1682G" ] || [ "$MODEL_NUM" = "DPC3941" ] || [ "$MODEL_NUM" = "TG3482G" ] || [ "$MODEL_NUM" = "TG4482A" ] || [ "$MODEL_NUM" = "SR203" ] || [ "$MODEL_NUM" = "VTER11QEL" ]; then
-        sysctl -w net.netfilter.nf_conntrack_acct=1
-    fi
+    sysctl -w net.netfilter.nf_conntrack_acct=1
 
     ${RUNTIME_DIR}/bin/${CUJO_AGENT}-feature on "apptracker" 2>&1 >> $ADVSEC_AGENT_LOG_PATH
     touch ${ADV_PARENTAL_CONTROL_PATH}
@@ -264,9 +291,9 @@ start_adv_parental_control()
 
 stop_adv_parental_control()
 {
-    if [ "$MODEL_NUM" = "TG1682G" ] || [ "$MODEL_NUM" = "DPC3941" ] || [ "$MODEL_NUM" = "TG3482G" ] || [ "$MODEL_NUM" = "TG4482A" ] || [ "$MODEL_NUM" = "SR203" ] || [ "$MODEL_NUM" = "VTER11QEL" ]; then
-        sysctl -w net.netfilter.nf_conntrack_acct=0
-    fi
+    # Disabling nf_conntrack_acct would affect other components relying on it,
+    # so it is intentionally not unset when advanced parental control is disabled.
+    # sysctl -w net.netfilter.nf_conntrack_acct=0
     if [ -e ${ADV_PARENTAL_CONTROL_PATH} ];then
         ${RUNTIME_DIR}/bin/${CUJO_AGENT}-feature off "apptracker" 2>&1 >> $ADVSEC_AGENT_LOG_PATH
         rm ${ADV_PARENTAL_CONTROL_PATH}
@@ -467,6 +494,24 @@ advsec_restart_agent() {
 
         advsec_start_agent
         advsec_wait_for_agent 30
+
+        if [ ${EXIT_STATUS} -ne 0 ]; then
+            if [ -n "$(advsec_is_alive ${CUJO_AGENT})" ]; then
+                echo_t "${CUJO_AGENT_LOG} is not responding, force killing and exiting..." >> ${ADVSEC_AGENT_LOG_PATH}
+                advsec_stop_agent
+            else
+                echo_t "${CUJO_AGENT_LOG} is not active...exiting..." >> ${ADVSEC_AGENT_LOG_PATH}
+            fi
+            stop_ni_service
+            advsec_cleanup_config_agent
+            if [ -f $ADVSEC_INITIALIZED ]; then
+                rm $ADVSEC_INITIALIZED
+            fi
+            rm $ADVSEC_INITIALIZING
+            return 1
+        fi
+
+        touch "$ADVSEC_INITIALIZED"
 
         if [ -e ${ADVSEC_DF_ENABLED_PATH} ]
         then
