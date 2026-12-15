@@ -881,10 +881,14 @@ ANSC_STATUS Wifi_SetParameterValue(const char *paramName, bool bValue)
 
 #define WIFI_ENABLE_MAX_UPTIME_SECS (10 * 60)
 
-/* Sets Device.WiFi.Levl and verifies it after 1 second; no retries */
+#define LEVL_DML_ENABLE_MAX_WAIT_SECS 10
+
+/* Sets Device.WiFi.Levl, then polls once per second for up to
+ * LEVL_DML_ENABLE_MAX_WAIT_SECS seconds for it to become true */
 ANSC_STATUS CosaAdvWifiLevlDmlEnable(void)
 {
     ANSC_STATUS returnStatus = ANSC_STATUS_SUCCESS;
+    int levl_init_count = 0;
 
     if (Wifi_Get_Status(LEVL_DML) == FALSE)
     {
@@ -896,10 +900,18 @@ ANSC_STATUS CosaAdvWifiLevlDmlEnable(void)
         }
         sleep(1);
 
-        if (Wifi_Get_Status(LEVL_DML) == FALSE)
+        while (Wifi_Get_Status(LEVL_DML) == FALSE)
         {
-            CcspTraceError(("%s:%d %s is false even after setting to true\n", __FUNCTION__, __LINE__, LEVL_DML));
-            return ANSC_STATUS_FAILURE;
+            CcspTraceInfo(("%s:%d Waiting for levl_init to complete\n", __FUNCTION__, __LINE__));
+            CcspTraceDebug(("%s:%d Levl_init wait time is %d seconds\n", __FUNCTION__, __LINE__, levl_init_count));
+            sleep(1);
+            levl_init_count++;
+
+            if (levl_init_count == LEVL_DML_ENABLE_MAX_WAIT_SECS)
+            {
+                CcspTraceError(("%s:%d %s is false even after setting to true\n", __FUNCTION__, __LINE__, LEVL_DML));
+                return ANSC_STATUS_FAILURE;
+            }
         }
     }
 
