@@ -714,7 +714,7 @@ STATIC void speedtestEventReceiveHandler(
 }
 #endif
 
-#if defined(WIFI_DATA_COLLECTION) || defined(NETWORK_INTELLIGENCE)
+#ifdef NETWORK_INTELLIGENCE
 static int touch_file(const char *filepath)
 {
     int fd;
