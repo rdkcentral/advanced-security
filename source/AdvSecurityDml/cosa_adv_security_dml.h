@@ -26,6 +26,14 @@ CosaDmlServiceManagerInit
         ANSC_HANDLE                 hThisObject
     );
 
+/* Returns TRUE only if ParamName is non-NULL and matches the given name. */
+BOOL
+isMatchingParamName
+    (
+        char*                       ParamName,
+        const char*                 ExpectedName
+    );
+
 /***********************************************************************
 
  APIs for Object:

@@ -181,6 +181,25 @@ DeviceFingerPrint_GetParamBoolValue
 
 **********************************************************************/
 BOOL
+isMatchingParamName
+    (
+        char*                       ParamName,
+        const char*                 ExpectedName
+    )
+{
+    errno_t rc = -1;
+    int ind = -1;
+
+    if (ParamName == NULL || ExpectedName == NULL)
+        return FALSE;
+
+    rc = strcmp_s(ExpectedName, strlen(ExpectedName), ParamName, &ind);
+    ERR_CHK(rc);
+
+    return ((rc == EOK) && (!ind)) ? TRUE : FALSE;
+}
+
+BOOL
 DeviceFingerPrint_SetParamBoolValue
     (
         ANSC_HANDLE                 hInsContext,
@@ -198,9 +217,7 @@ DeviceFingerPrint_SetParamBoolValue
     if(ParamName == NULL)
         return FALSE;
 
-    rc = strcmp_s("Enable", strlen("Enable"), ParamName, &ind);
-    ERR_CHK(rc);
-    if((rc == EOK) && (!ind))
+    if(isMatchingParamName(ParamName, "Enable"))
     {
         if(bValue == pMyObject->bEnable)
                 return TRUE;
