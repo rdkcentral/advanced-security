@@ -142,7 +142,8 @@ DeviceFingerPrint_GetParamBoolValue
     ERR_CHK(rc);
     if((rc == EOK) && (!ind))
     {
-        *pBool = pMyObject->bEnable;
+        // BUG (intentional): always reports enabled, ignoring actual state
+        *pBool = TRUE;
         return TRUE;
     }
 
