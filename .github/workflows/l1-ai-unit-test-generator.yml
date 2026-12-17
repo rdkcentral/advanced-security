@@ -1,0 +1,192 @@
+name: L1 AI Unit Test Generator
+
+# Runs only after the "Unit tests" workflow (source/test/run_ut.sh, defined in
+# L1-tests.yml) has completed for a pull request. If that check did not pass,
+# every step below is skipped via the job-level `if:`, so no AI generation,
+# commit, or report is produced.
+on:
+  workflow_run:
+    workflows: ["Unit tests"]
+    types: [completed]
+  # Manual trigger for testing/debugging: lets a maintainer run this workflow
+  # against a given PR without waiting for a fresh "Unit tests" completion
+  # (e.g. while this workflow itself is still on a feature branch and hasn't
+  # merged to the default branch yet).
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to generate L1 tests for"
+        required: true
+        type: number
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+concurrency:
+  group: l1-ai-unit-test-generator-${{ github.event.workflow_run.pull_requests[0].number || github.event.inputs.pr_number || github.event.workflow_run.id }}
+  cancel-in-progress: true
+
+jobs:
+  generate-l1-unit-tests:
+    name: Generate L1 unit tests for PR changes
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/rdkcentral/docker-rdk-ci:latest
+    # Only run for a PR-triggered "Unit tests" run that finished successfully,
+    # and only for PRs from the same repository (workflow_run cannot carry a
+    # write-capable token for fork PRs). Manual workflow_dispatch runs skip
+    # this check since the maintainer explicitly chose the PR to target.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      COPILOT_CLI_TOKEN: ${{ secrets.COPILOT_CLI_TOKEN }}
+    steps:
+      - name: Resolve PR metadata
+        id: pr
+        run: |
+          git config --global --add safe.directory '*'
+          pr_number="${{ github.event.workflow_run.pull_requests[0].number || github.event.inputs.pr_number }}"
+          if [[ -z "${pr_number}" ]]; then
+            echo "Could not resolve PR number from event" >&2
+            exit 1
+          fi
+          pr_json="$(gh api "repos/${{ github.repository }}/pulls/${pr_number}")"
+          head_ref="$(echo "${pr_json}" | jq -r '.head.ref')"
+          head_sha="$(echo "${pr_json}" | jq -r '.head.sha')"
+          base_ref="$(echo "${pr_json}" | jq -r '.base.ref')"
+          echo "number=${pr_number}" >> "$GITHUB_OUTPUT"
+          echo "head_ref=${head_ref}" >> "$GITHUB_OUTPUT"
+          echo "head_sha=${head_sha}" >> "$GITHUB_OUTPUT"
+          echo "base_ref=${base_ref}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout PR head branch
+        uses: actions/checkout@v3
+        with:
+          ref: ${{ steps.pr.outputs.head_ref }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Determine merge-base with target branch
+        id: mergebase
+        run: |
+          git config --global --add safe.directory '*'
+          git fetch origin "${{ steps.pr.outputs.base_ref }}" --depth=200
+          merge_base="$(git merge-base "origin/${{ steps.pr.outputs.base_ref }}" "${{ steps.pr.outputs.head_sha }}")"
+          echo "sha=${merge_base}" >> "$GITHUB_OUTPUT"
+
+      # Snapshot the tooling (scripts + skill) from the PR head into a path
+      # outside the repo working tree *before* switching revisions below, so
+      # it keeps working even against a merge-base revision that predates
+      # this tooling (e.g. while this workflow's own PR is being measured).
+      - name: Snapshot L1 AI UT tooling
+        id: tooling
+        run: |
+          tooling_dir="${RUNNER_TEMP}/l1_ai_ut_tooling"
+          mkdir -p "${tooling_dir}"
+          cp -r .github/scripts/l1_ai_ut "${tooling_dir}/scripts"
+          cp .github/skills/l1-unit-test-generator/SKILL.md "${tooling_dir}/SKILL.md"
+          echo "dir=${tooling_dir}" >> "$GITHUB_OUTPUT"
+
+      # --- 1. Baseline measurement: PR target branch, without this PR's changes ---
+      - name: Checkout baseline (merge-base) revision
+        run: git checkout --detach "${{ steps.mergebase.outputs.sha }}"
+
+      - name: Measure baseline (no PR changes)
+        run: bash "${{ steps.tooling.outputs.dir }}/scripts/measure.sh" baseline
+
+      # --- 2. PR head measurement (current PR, before AI-generated tests) ---
+      - name: Checkout PR head revision
+        run: git checkout "${{ steps.pr.outputs.head_sha }}"
+
+      - name: Measure PR head (current PR changes, before new L1 tests)
+        run: bash "${{ steps.tooling.outputs.dir }}/scripts/measure.sh" prehead
+
+      # --- 3. Generate new L1 unit tests for the PR diff ---
+      - name: Install GitHub Copilot CLI
+        run: npm install -g @github/copilot
+
+      - name: Generate L1 unit tests for PR changes
+        env:
+          SKILL_PATH: ${{ steps.tooling.outputs.dir }}/SKILL.md
+        run: |
+          bash "${{ steps.tooling.outputs.dir }}/scripts/generate_tests.sh" \
+            "${{ steps.mergebase.outputs.sha }}" \
+            "${{ steps.pr.outputs.head_sha }}" \
+            "${{ steps.pr.outputs.number }}"
+
+      - name: Check whether new tests were generated
+        id: gentests
+        run: |
+          if ! git diff --quiet -- source/test; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # --- 4. Re-measure PR head with the AI-generated tests included ---
+      - name: Measure PR head with AI-generated L1 tests
+        if: steps.gentests.outputs.changed == 'true'
+        run: bash "${{ steps.tooling.outputs.dir }}/scripts/measure.sh" posthead
+
+      # --- 5. Compute diff coverage (coverage of only this PR's changed lines) ---
+      - name: Compute diff coverage
+        run: |
+          lcov_for_diff="measurements/prehead_coverage.info"
+          if [[ "${{ steps.gentests.outputs.changed }}" == "true" ]]; then
+            lcov_for_diff="measurements/posthead_coverage.info"
+          fi
+          python3 "${{ steps.tooling.outputs.dir }}/scripts/parse_lcov.py" "${lcov_for_diff}" --json > measurements/diff_base_lcov.json
+          git diff --unified=0 "${{ steps.mergebase.outputs.sha }}" "${{ steps.pr.outputs.head_sha }}" \
+            -- source/AdvSecurityDml source/AdvSecuritySsp > measurements/pr_changed_lines.diff
+          python3 "${{ steps.tooling.outputs.dir }}/scripts/diff_coverage.py" \
+            measurements/pr_changed_lines.diff measurements/diff_base_lcov.json \
+            > measurements/diff_coverage.json
+
+      # --- 6. Build the markdown report under source/test ---
+      - name: Generate markdown report
+        run: |
+          posthead_tests_arg=()
+          posthead_lcov_arg=()
+          if [[ "${{ steps.gentests.outputs.changed }}" == "true" ]]; then
+            posthead_tests_arg=(--posthead-tests measurements/posthead_tests.json)
+            posthead_lcov_arg=(--posthead-lcov measurements/posthead_lcov.json)
+          fi
+          python3 "${{ steps.tooling.outputs.dir }}/scripts/generate_report.py" \
+            "source/test/L1_UnitTest_Report_PR${{ steps.pr.outputs.number }}.md" \
+            --pr "${{ steps.pr.outputs.number }}" \
+            --base-ref "${{ steps.pr.outputs.base_ref }}" \
+            --head-sha "${{ steps.pr.outputs.head_sha }}" \
+            --baseline-tests measurements/baseline_tests.json \
+            --baseline-lcov measurements/baseline_lcov.json \
+            --prehead-tests measurements/prehead_tests.json \
+            --prehead-lcov measurements/prehead_lcov.json \
+            --diff-coverage measurements/diff_coverage.json \
+            --generated-tests-summary measurements/generated_summary.txt \
+            "${posthead_tests_arg[@]}" "${posthead_lcov_arg[@]}"
+
+      # --- 7. Commit the generated tests + report back onto the same PR ---
+      - name: Commit and push generated tests and report
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add source/test
+          if git diff --cached --quiet; then
+            echo "Nothing to commit."
+            exit 0
+          fi
+          git commit -m "test: add AI-generated L1 unit tests and coverage report for PR #${{ steps.pr.outputs.number }}"
+          git push origin "HEAD:${{ steps.pr.outputs.head_ref }}"
+
+      - name: Upload measurement artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l1-ai-unit-test-measurements-pr-${{ steps.pr.outputs.number }}
+          path: measurements/
+          retention-days: 14
