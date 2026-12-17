@@ -37,24 +37,71 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # TEMPORARY, TEST-ONLY GATE: enforces "only run after the 'Unit tests'
+  # check has passed" for the temporary pull_request trigger above, since
+  # that trigger fires in parallel with other PR checks instead of after
+  # them. Polls the real "Unit tests" workflow run for this same commit and
+  # only lets the main job proceed if it completed with conclusion success.
+  # Remove this job together with the temporary pull_request trigger.
+  wait-for-unit-tests:
+    name: "(test-only) Wait for Unit tests check"
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      proceed: ${{ steps.wait.outputs.proceed }}
+    steps:
+      - name: Poll "Unit tests" workflow run for this commit
+        id: wait
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sha="${{ github.event.pull_request.head.sha }}"
+          conclusion=""
+          for _ in $(seq 1 60); do
+            runs_json="$(curl -sS \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/runs?head_sha=${sha}&event=pull_request&per_page=50")"
+            status="$(echo "${runs_json}" | jq -r '[.workflow_runs[] | select(.name=="Unit tests")][0].status // empty')"
+            conclusion="$(echo "${runs_json}" | jq -r '[.workflow_runs[] | select(.name=="Unit tests")][0].conclusion // empty')"
+            echo "Unit tests status=${status:-<not found yet>} conclusion=${conclusion:-<none>}"
+            if [[ "${status}" == "completed" ]]; then
+              break
+            fi
+            sleep 30
+          done
+          if [[ "${conclusion}" == "success" ]]; then
+            echo "proceed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+          fi
+
   generate-l1-unit-tests:
     name: Generate L1 unit tests for PR changes
+    needs: wait-for-unit-tests
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/rdkcentral/docker-rdk-ci:latest
+    defaults:
+      run:
+        shell: bash
     # Only run for a PR-triggered "Unit tests" run that finished successfully,
     # and only for PRs from the same repository (workflow_run cannot carry a
     # write-capable token for fork PRs). Manual workflow_dispatch runs skip
     # this check since the maintainer explicitly chose the PR to target.
-    # github.event_name == 'pull_request' is TEMPORARY, for test-only smoke
-    # testing of this pipeline (see the trigger comment above) and should be
-    # removed together with that trigger.
+    # The wait-for-unit-tests gate (and github.event_name == 'pull_request'
+    # here) is TEMPORARY, for test-only smoke testing of this pipeline (see
+    # the trigger comment above) and should be removed together with that
+    # trigger and the gate job.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'pull_request' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'pull_request' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+      always() &&
+      (needs.wait-for-unit-tests.result == 'skipped' || needs.wait-for-unit-tests.outputs.proceed == 'true') &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'pull_request' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       COPILOT_CLI_TOKEN: ${{ secrets.COPILOT_CLI_TOKEN }}
@@ -62,13 +109,17 @@ jobs:
       - name: Resolve PR metadata
         id: pr
         run: |
+          set -euo pipefail
           git config --global --add safe.directory '*'
           pr_number="${{ github.event.workflow_run.pull_requests[0].number || github.event.inputs.pr_number || github.event.pull_request.number }}"
           if [[ -z "${pr_number}" ]]; then
             echo "Could not resolve PR number from event" >&2
             exit 1
           fi
-          pr_json="$(gh api "repos/${{ github.repository }}/pulls/${pr_number}")"
+          pr_json="$(curl -sS \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pulls/${pr_number}")"
           head_ref="$(echo "${pr_json}" | jq -r '.head.ref')"
           head_sha="$(echo "${pr_json}" | jq -r '.head.sha')"
           base_ref="$(echo "${pr_json}" | jq -r '.base.ref')"
