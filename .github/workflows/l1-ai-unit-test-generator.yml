@@ -18,6 +18,14 @@ on:
         description: "Pull request number to generate L1 tests for"
         required: true
         type: number
+  # TEMPORARY, TEST-ONLY TRIGGER: workflow_dispatch/workflow_run both require
+  # this file to already exist on the repo's default branch, which it does
+  # not yet. This pull_request trigger lets Actions run the workflow directly
+  # from this PR's branch so the pipeline can be smoke-tested without merging
+  # anything to develop. Remove this trigger before merging this workflow for
+  # real use.
+  pull_request:
+    branches: [ develop ]
 
 permissions:
   contents: write
@@ -25,7 +33,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: l1-ai-unit-test-generator-${{ github.event.workflow_run.pull_requests[0].number || github.event.inputs.pr_number || github.event.workflow_run.id }}
+  group: l1-ai-unit-test-generator-${{ github.event.workflow_run.pull_requests[0].number || github.event.inputs.pr_number || github.event.pull_request.number || github.event.workflow_run.id }}
   cancel-in-progress: true
 
 jobs:
@@ -38,8 +46,12 @@ jobs:
     # and only for PRs from the same repository (workflow_run cannot carry a
     # write-capable token for fork PRs). Manual workflow_dispatch runs skip
     # this check since the maintainer explicitly chose the PR to target.
+    # github.event_name == 'pull_request' is TEMPORARY, for test-only smoke
+    # testing of this pipeline (see the trigger comment above) and should be
+    # removed together with that trigger.
     if: >-
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'pull_request' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'pull_request' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
@@ -51,7 +63,7 @@ jobs:
         id: pr
         run: |
           git config --global --add safe.directory '*'
-          pr_number="${{ github.event.workflow_run.pull_requests[0].number || github.event.inputs.pr_number }}"
+          pr_number="${{ github.event.workflow_run.pull_requests[0].number || github.event.inputs.pr_number || github.event.pull_request.number }}"
           if [[ -z "${pr_number}" ]]; then
             echo "Could not resolve PR number from event" >&2
             exit 1
