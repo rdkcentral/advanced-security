@@ -6,7 +6,9 @@
 # Usage: generate_tests.sh <base-sha> <head-sha> <pr-number>
 #
 # Requires the `copilot` CLI (npm package @github/copilot) to be installed
-# and authenticated (COPILOT_CLI_TOKEN / GH_TOKEN with Copilot access).
+# and authenticated. The CLI reads COPILOT_GITHUB_TOKEN / GH_TOKEN /
+# GITHUB_TOKEN (in that precedence) for auth; set COPILOT_GITHUB_TOKEN to a
+# token with Copilot access.
 set -euo pipefail
 
 base_sha="${1:?usage: generate_tests.sh <base-sha> <head-sha> <pr-number>}"
@@ -65,11 +67,12 @@ prompt_file="${work_dir}/prompt.md"
 } > "${prompt_file}"
 
 echo "[generate_tests.sh] Invoking copilot CLI..."
+# -p/--prompt already runs non-interactively and exits after completion;
+# there is no separate --no-interactive flag.
 copilot -p "$(cat "${prompt_file}")" \
     --allow-tool 'write' \
     --allow-tool 'shell(git diff)' \
     --allow-tool 'shell(git status)' \
-    --no-interactive \
     --log-level info
 
 if [[ ! -s "${summary_file}" ]]; then

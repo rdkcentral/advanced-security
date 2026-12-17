@@ -104,7 +104,11 @@ jobs:
         github.event.workflow_run.head_repository.full_name == github.repository))
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      COPILOT_CLI_TOKEN: ${{ secrets.COPILOT_CLI_TOKEN }}
+      # The copilot CLI reads COPILOT_GITHUB_TOKEN / GH_TOKEN / GITHUB_TOKEN
+      # (in that precedence order) for auth; set it separately from our own
+      # GH_TOKEN above (default GITHUB_TOKEN, used only for our curl calls
+      # and git push) so the CLI uses the Copilot-entitled token instead.
+      COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_CLI_TOKEN }}
     steps:
       - name: Resolve PR metadata
         id: pr

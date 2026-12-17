@@ -52,7 +52,9 @@ commit.
 ## Requirements
 
 - The `copilot` CLI (`@github/copilot` npm package) must be available and
-  authenticated via the `COPILOT_CLI_TOKEN` repository secret (a token with
-  GitHub Copilot access).
+  authenticated via the `COPILOT_CLI_TOKEN` repository secret, which the
+  workflow exposes to the CLI as `COPILOT_GITHUB_TOKEN` (the CLI's auth
+  token env var, checked before `GH_TOKEN`/`GITHUB_TOKEN`) — a token with
+  GitHub Copilot access.
 - `GITHUB_TOKEN` needs `contents: write` to push the generated commit (set at
   the workflow level).
