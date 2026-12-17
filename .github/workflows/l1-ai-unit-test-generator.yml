@@ -30,6 +30,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
   actions: read
 
 concurrency:
@@ -104,7 +105,6 @@ jobs:
         github.event.workflow_run.head_repository.full_name == github.repository))
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      COPILOT_CLI_TOKEN: ${{ secrets.COPILOT_CLI_TOKEN }}
     steps:
       - name: Resolve PR metadata
         id: pr
@@ -170,24 +170,34 @@ jobs:
       - name: Measure PR head (current PR changes, before new L1 tests)
         run: bash "${{ steps.tooling.outputs.dir }}/scripts/measure.sh" prehead
 
-      # --- 3. Generate new L1 unit tests for the PR diff ---
-      - name: Install GitHub Copilot CLI
-        run: npm install -g @github/copilot
-
-      - name: Generate L1 unit tests for PR changes
+      # --- 3. Request the native GitHub Copilot coding agent to generate tests ---
+      # No CLI install/token needed: this assigns the PR to the Copilot bot
+      # and posts the task as a PR comment via the standard REST API, then
+      # waits for the agent to push its own commit to this PR branch.
+      - name: Request Copilot coding agent to generate L1 unit tests
         env:
+          # Prefer a dedicated collaborator token (COPILOT_CLI_TOKEN secret)
+          # so the assignment/comment is attributed to a real account the
+          # coding agent will act on behalf of; a plain GITHUB_TOKEN may be
+          # ignored since it's authored by github-actions[bot].
+          GH_TOKEN: ${{ secrets.COPILOT_CLI_TOKEN || secrets.GITHUB_TOKEN }}
           SKILL_PATH: ${{ steps.tooling.outputs.dir }}/SKILL.md
         run: |
-          bash "${{ steps.tooling.outputs.dir }}/scripts/generate_tests.sh" \
+          bash "${{ steps.tooling.outputs.dir }}/scripts/request_copilot_agent.sh" \
             "${{ steps.mergebase.outputs.sha }}" \
             "${{ steps.pr.outputs.head_sha }}" \
-            "${{ steps.pr.outputs.number }}"
+            "${{ steps.pr.outputs.number }}" \
+            "${{ steps.pr.outputs.head_ref }}"
 
       - name: Check whether new tests were generated
         id: gentests
         run: |
-          if ! git diff --quiet -- source/test; then
+          # request_copilot_agent.sh checks out the agent's new commit (if
+          # any) and records its SHA here; no file means it timed out or the
+          # coding agent isn't available, i.e. no new tests to measure.
+          if [[ -s measurements/ai_head_sha.txt ]]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "sha=$(cat measurements/ai_head_sha.txt)" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi

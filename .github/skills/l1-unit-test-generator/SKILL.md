@@ -4,9 +4,10 @@
 Generate new **L1 (gtest/gmock) unit test cases** that cover the source code
 changes introduced by the *current pull request* in the `advanced-security`
 (RDK-B) repository, without modifying production code or existing test cases.
-This skill is loaded by the `l1-ai-unit-test-generator` GitHub Actions
-workflow (`.github/workflows/l1-ai-unit-test-generator.yml`) after the
-`Unit tests` workflow has completed successfully for the PR.
+This skill is delivered to GitHub's native Copilot coding agent as a PR
+comment by the `l1-ai-unit-test-generator` GitHub Actions workflow
+(`.github/workflows/l1-ai-unit-test-generator.yml`) after the `Unit tests`
+workflow has completed successfully for the PR.
 
 ## Repository layout you must know
 - `source/AdvSecurityDml/` — production C sources/headers for the Advanced
