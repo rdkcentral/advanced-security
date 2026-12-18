@@ -684,6 +684,9 @@ STATIC void speedtestEventReceiveHandler(
     status = rbusValue_GetUInt32(value);
     CcspTraceInfo(("%s: speedtest status event received, status=%u\n", __FUNCTION__, status));
 
+    CcspTraceInfo(("%s: NI pause/resume bypassed, ignoring speedtest event\n", __FUNCTION__));
+    return;
+
     if (!is_ni_enabled_and_activated())
     {
         CcspTraceInfo(("%s: Network Intelligence is disabled or not activated, skipping speedtest event\n", __FUNCTION__));
