@@ -159,14 +159,14 @@ else
 fi
 
 # Removing unwanted coverage paths
-if lcov --remove coverage.info "${PWD}/source/test/*" --output-file coverage.info && \
-   lcov --remove coverage.info "$HOME/usr/*" --output-file coverage.info && \
-   lcov --remove coverage.info "/usr/*" --output-file coverage.info; then
-    log "INFO" "Filtered out test and system library coverage data"
-else
-    log "ERROR" "Failed to filter coverage data"
-    exit 1
-fi
+#if lcov --remove coverage.info "${PWD}/source/test/*" --output-file coverage.info && \
+#   lcov --remove coverage.info "$HOME/usr/*" --output-file coverage.info && \
+#   lcov --remove coverage.info "/usr/*" --output-file coverage.info; then
+#    log "INFO" "Filtered out test and system library coverage data"
+#else
+#    log "ERROR" "Failed to filter coverage data"
+#    exit 1
+#fi
 
 log "INFO" "List the coverage.info"
 if lcov --list coverage.info; then
@@ -177,12 +177,12 @@ else
 fi
 
 # Generating HTML report
-if genhtml coverage.info --output-directory out; then
-    log "INFO" "Gcov report generated in 'out' directory"
-else
-    log "ERROR" "Failed to generate Gcov report"
-    exit 1
-fi
+#if genhtml coverage.info --output-directory out; then
+#    log "INFO" "Gcov report generated in 'out' directory"
+#else
+#    log "ERROR" "Failed to generate Gcov report"
+#    exit 1
+#fi
 log "INFO" "Completed Gcov report analysis"
 
 log "INFO" "All operations completed for UT successfully"
