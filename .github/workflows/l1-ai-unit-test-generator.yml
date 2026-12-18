@@ -243,17 +243,23 @@ jobs:
             --generated-tests-summary measurements/generated_summary.txt \
             "${posthead_tests_arg[@]}" "${posthead_lcov_arg[@]}"
 
-      # --- 7. Commit the generated tests + report back onto the same PR ---
-      - name: Commit and push generated tests and report
+      # --- 7. Commit the report back onto the same PR ---
+      # Only the report markdown is added here: any AI-generated test source
+      # is committed separately by the Copilot coding agent itself. Build
+      # artifacts (.o/.bin/.gcda/.gcno/Makefile, etc.) left behind by the
+      # last run_ut.sh build must never be committed, so we add that one
+      # file explicitly instead of the whole source/test/ tree.
+      - name: Commit and push generated report
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add source/test
+          report_path="source/test/L1_UnitTest_Report_PR${{ steps.pr.outputs.number }}.md"
+          git add "${report_path}"
           if git diff --cached --quiet; then
             echo "Nothing to commit."
             exit 0
           fi
-          git commit -m "test: add AI-generated L1 unit tests and coverage report for PR #${{ steps.pr.outputs.number }}"
+          git commit -m "test: add L1 unit test coverage report for PR #${{ steps.pr.outputs.number }}"
           git push origin "HEAD:${{ steps.pr.outputs.head_ref }}"
 
       - name: Upload measurement artifacts
