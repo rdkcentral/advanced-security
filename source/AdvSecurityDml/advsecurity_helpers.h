@@ -68,4 +68,14 @@ void* helper_convert_array( const void *buf, size_t len,
                       msgpack_object_type expect_type, bool optional,
                       process_fn_t process,
                       destroy_fn_t destroy );
+/**
+ *  Validates that the given string is a properly formatted MAC address
+ *  (six colon-separated hex octets, e.g. "AA:BB:CC:DD:EE:FF").
+ *
+ *  @param mac the NUL-terminated string to validate
+ *
+ *  @returns true if mac is a valid MAC address string, false otherwise
+ *           (including when mac is NULL)
+ */
+bool advsecurity_is_valid_mac_string( const char *mac );
 #endif
