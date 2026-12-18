@@ -159,14 +159,14 @@ else
 fi
 
 # Removing unwanted coverage paths
-#if lcov --remove coverage.info "${PWD}/source/test/*" --output-file coverage.info && \
-#   lcov --remove coverage.info "$HOME/usr/*" --output-file coverage.info && \
-#   lcov --remove coverage.info "/usr/*" --output-file coverage.info; then
-#    log "INFO" "Filtered out test and system library coverage data"
-#else
-#    log "ERROR" "Failed to filter coverage data"
-#    exit 1
-#fi
+if lcov --remove coverage.info "${PWD}/source/test/*" --output-file coverage.info && \
+   lcov --remove coverage.info "$HOME/usr/*" --output-file coverage.info && \
+   lcov --remove coverage.info "/usr/*" --output-file coverage.info; then
+    log "INFO" "Filtered out test and system library coverage data"
+else
+    log "ERROR" "Failed to filter coverage data"
+    exit 1
+fi
 
 log "INFO" "List the coverage.info"
 if lcov --list coverage.info; then
