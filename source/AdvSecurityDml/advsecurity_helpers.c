@@ -18,6 +18,7 @@
 
 #include <errno.h>
 #include <string.h>
+#include <ctype.h>
 #include <msgpack.h>
 #include "ccsp_trace.h"
 #include "advsecurity_helpers.h"
@@ -135,6 +136,44 @@ void* comp_helper_convert( const void *buf, size_t len,
         }
     }
     return p;
+}
+
+bool advsecurity_is_valid_mac_string( const char *mac )
+{
+    int octet = 0;
+    int digits = 0;
+
+    if( NULL == mac )
+    {
+        return false;
+    }
+
+    for( ; *mac != '\0'; mac++ )
+    {
+        if( isxdigit( (unsigned char) *mac ) )
+        {
+            digits++;
+            if( digits > 2 )
+            {
+                return false;
+            }
+        }
+        else if( ':' == *mac )
+        {
+            if( 2 != digits )
+            {
+                return false;
+            }
+            digits = 0;
+            octet++;
+        }
+        else
+        {
+            return false;
+        }
+    }
+
+    return (5 == octet) && (2 == digits);
 }
 /*----------------------------------------------------------------------------*/
 /*                             Internal functions                             */
