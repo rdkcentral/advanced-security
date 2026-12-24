@@ -21,6 +21,7 @@ AM_CFLAGS += -D_ANSC_USER
 AM_CFLAGS += -fPIC -fno-exceptions -Os -Wall -Wextra
 
 AM_CXXFLAGS = -std=c++11
+AM_CXXFLAGS += -D_ANSC_LINUX -D_ANSC_USER
 
 ACLOCAL_AMFLAGS = -I m4
 
