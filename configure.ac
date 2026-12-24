@@ -30,7 +30,7 @@ AC_ARG_ENABLE([unitTestDockerSupport],
               case "${enableval}" in
                 yes)
                   UNIT_TEST_DOCKER_SUPPORT=true
-                  m4_if(m4_sysval,[0],[AC_CONFIG_FILES([source/test/Makefile source/test/CcspAdvSecurityDmlTest/Makefile])])
+                  m4_if(m4_sysval,[0],[AC_CONFIG_FILES([source/test/Makefile source/test/CcspAdvSecurityDmlTest/Makefile source/test/CcspAdvSecuritySspTest/Makefile])])
                   ;;
                 no)
                   UNIT_TEST_DOCKER_SUPPORT=false

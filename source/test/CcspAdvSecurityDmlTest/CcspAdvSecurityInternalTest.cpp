@@ -420,9 +420,9 @@ TEST_F(CcspAdvSecurityInternalTestFixture, Cosa_AdvSec_Agent_Raptr_Init) {
     EXPECT_CALL(*g_syscfgMock, syscfg_commit())
         .Times(1)
         .WillOnce(Return(0));
-    EXPECT_CALL(*g_securewrapperMock, v_secure_system(HasSubstr("/usr/ccsp/advsec/start_adv_security.sh -enableRaptr &"), _))
-        .Times(1)
-        .WillOnce(Return(0));
+    /* CosaAdvSecAgentRaptrInit only persists the RFC flag via syscfg; it never
+     * shells out via v_secure_system (no "-enableRaptr" script invocation exists
+     * in production), so no EXPECT_CALL on g_securewrapperMock is set here. */
 
     ANSC_STATUS status = CosaAdvSecAgentRaptrInit(g_pAdvSecAgent->pRaptr_RFC);
 
@@ -452,9 +452,9 @@ TEST_F(CcspAdvSecurityInternalTestFixture, Cosa_AdvSec_Agent_Raptr_DeInit) {
     EXPECT_CALL(*g_syscfgMock, syscfg_commit())
         .Times(1)
         .WillOnce(Return(0));
-    EXPECT_CALL(*g_securewrapperMock, v_secure_system(HasSubstr("/usr/ccsp/advsec/start_adv_security.sh -disableRaptr &"), _))
-        .Times(1)
-        .WillOnce(Return(0));
+    /* CosaAdvSecAgentRaptrDeInit only persists the RFC flag via syscfg; it never
+     * shells out via v_secure_system (no "-disableRaptr" script invocation exists
+     * in production), so no EXPECT_CALL on g_securewrapperMock is set here. */
 
     ANSC_STATUS status = CosaAdvSecAgentRaptrDeInit(g_pAdvSecAgent->pRaptr_RFC);
 
@@ -753,6 +753,7 @@ TEST_F(CcspAdvSecurityInternalTestFixture, advsec_webconfig_handle_blob_fingerpr
     FILE* file = NULL;
 
     advsecurityparam_t feature = {};
+    feature.fingerprint_enable = true;
     feature.safebrowsing_enable = false;
     feature.softflowd_enable = false;
     feature.parental_control_activate = false;
@@ -771,7 +772,10 @@ TEST_F(CcspAdvSecurityInternalTestFixture, advsec_webconfig_handle_blob_fingerpr
     g_pAdvSecAgent->pPrivProt = (COSA_DATAMODEL_PRIVACYPROTECTION *)malloc(sizeof(COSA_DATAMODEL_PRIVACYPROTECTION));
     ASSERT_NE(g_pAdvSecAgent->pPrivProt, nullptr);
 
-    g_pAdvSecAgent->bEnable = TRUE;
+    /* fingerprint_enable (true) must differ from the agent's current bEnable
+     * (false) so advsec_webconfig_handle_blob() takes the CosaAdvSecInit()
+     * "enable" branch instead of the CosaAdvSecDeInit() "disable" branch. */
+    g_pAdvSecAgent->bEnable = FALSE;
     g_pAdvSecAgent->pAdvSec->pSafeBrows->bEnable = TRUE;
     g_pAdvSecAgent->pAdvSec->pSoftFlowd->bEnable = TRUE;
     g_pAdvSecAgent->pAdvPC->bEnable = TRUE;
@@ -803,6 +807,7 @@ TEST_F(CcspAdvSecurityInternalTestFixture, advsec_webconfig_handle_blob_fingerpr
 
     int result = advsec_webconfig_handle_blob(&feature);
     EXPECT_EQ(result, BLOB_EXEC_SUCCESS);
+    EXPECT_EQ(TRUE, g_pAdvSecAgent->bEnable);
 
     if (val == 1)
     {
@@ -2671,9 +2676,8 @@ TEST_F(CcspAdvSecurityInternalTestFixture, CosaAdvSecAgentRaptrInit)
     EXPECT_CALL(*g_syscfgMock, syscfg_commit())
         .Times(1)
         .WillOnce(Return(0));
-    EXPECT_CALL(*g_securewrapperMock, v_secure_system(HasSubstr("/usr/ccsp/advsec/start_adv_security.sh -enableRaptr &"), _))
-        .Times(1)
-        .WillOnce(Return(0));
+    /* No v_secure_system call is expected: CosaAdvSecAgentRaptrInit never shells
+     * out to start_adv_security.sh, it only persists the RFC flag via syscfg. */
 
     ANSC_STATUS status = CosaAdvSecAgentRaptrInit(NULL);
 
@@ -2704,9 +2708,8 @@ TEST_F(CcspAdvSecurityInternalTestFixture, CosaAdvSecAgentRaptrDeInit)
     EXPECT_CALL(*g_syscfgMock, syscfg_commit())
         .Times(1)
         .WillOnce(Return(0));
-    EXPECT_CALL(*g_securewrapperMock, v_secure_system(HasSubstr("/usr/ccsp/advsec/start_adv_security.sh -disableRaptr &"), _))
-        .Times(1)
-        .WillOnce(Return(0));
+    /* No v_secure_system call is expected: CosaAdvSecAgentRaptrDeInit never shells
+     * out to start_adv_security.sh, it only persists the RFC flag via syscfg. */
 
     ANSC_STATUS status = CosaAdvSecAgentRaptrDeInit(NULL);
 

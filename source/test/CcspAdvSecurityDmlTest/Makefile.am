@@ -21,6 +21,7 @@ AM_CFLAGS += -D_ANSC_USER
 AM_CFLAGS += -fPIC -fno-exceptions -Os -Wall -Wextra
 
 AM_CXXFLAGS = -std=c++11
+AM_CXXFLAGS += -D_ANSC_LINUX -D_ANSC_USER
 
 ACLOCAL_AMFLAGS = -I m4
 
@@ -40,6 +41,13 @@ CcspAdvSecurityDmlTest_gtest_bin_SOURCES = CcspAdvSecurityMock.cpp \
                                            CcspAdvSecurityDmlTest.cpp \
                                            CcspAdvSecurityInternalTest.cpp \
                                            CcspAdvSecurityWebconfigTest.cpp \
+                                           test_cosa_adv_security_internal_extra.cpp \
+                                           test_advsecurity_helpers_param.cpp \
+                                           test_cosa_adv_security_webconfig_extra.cpp \
+                                           test_cosa_network_intelligence_webconfig.cpp \
+                                           test_networkintelligence_param.cpp \
+                                           test_plugin_main.cpp \
+                                           test_cosa_adv_security_dml_extra.cpp \
                                            ${top_builddir}/source/AdvSecurityDml/cosa_adv_security_dml.c \
                                            ${top_builddir}/source/AdvSecurityDml/cosa_adv_security_internal.c \
                                            ${top_builddir}/source/AdvSecurityDml/advsecurity_helpers.c \

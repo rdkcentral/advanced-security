@@ -1,0 +1,83 @@
+#
+# Copyright 2024 Comcast Cable Communications Management, LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+AM_CFLAGS = -D_ANSC_LINUX
+AM_CFLAGS += -D_ANSC_USER
+AM_CFLAGS += -fPIC -fno-exceptions -Os -Wall -Wextra
+
+AM_CXXFLAGS = -std=c++11
+AM_CXXFLAGS += -D_ANSC_LINUX -D_ANSC_USER
+
+ACLOCAL_AMFLAGS = -I m4
+
+AUTOMAKE_OPTIONS = subdir-objects
+
+# ---------------------------------------------------------------------------
+# ssp_main.c defines int main(argc, argv) which would clash with gtest's own
+# main() if compiled directly into the test binary's sources. It is instead
+# compiled into this convenience library with "main" preprocessor-renamed at
+# compile time only (a build-system directive, the production source itself
+# is never modified) so that its testable top-level helper functions
+# (get_gSubsystem_type_from_name, isCujoBlocklisted, drop_root) still get
+# real gcov line/function coverage credit, while main()/daemonize()/
+# sig_handler()/cmd_dispatch() remain compiled-in (for linkage) but
+# deliberately NOT exercised by any test (see PR report: unreachable/
+# untestable bootstrap code).
+# ---------------------------------------------------------------------------
+noinst_LTLIBRARIES = libsspmain_testable.la
+
+libsspmain_testable_la_CPPFLAGS = -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/gtest \
+                                   -I${top_srcdir}/gtest/include \
+                                   -I${top_srcdir}/source \
+                                   -I${top_srcdir}/source/AdvSecuritySsp \
+                                   -I${top_srcdir}/source/include \
+                                   -DUNIT_TEST_DOCKER_SUPPORT \
+                                   -Dmain=ssp_advsecssp_production_main
+
+libsspmain_testable_la_SOURCES = ${top_builddir}/source/AdvSecuritySsp/ssp_main.c
+
+bin_PROGRAMS = CcspAdvSecuritySspTest_gtest.bin
+
+CcspAdvSecuritySspTest_gtest_bin_CPPFLAGS = -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/gtest \
+                                            -I${top_srcdir}/gtest/include \
+                                            -I${top_srcdir}/source \
+                                            -I${top_srcdir}/source/AdvSecuritySsp \
+                                            -I${top_srcdir}/source/include \
+                                            -DUNIT_TEST_DOCKER_SUPPORT
+
+CcspAdvSecuritySspTest_gtest_bin_SOURCES = SspTestMock.cpp \
+                                           ssp_test_stubs.c \
+                                           test_ssp_messagebus_interface_priv.cpp \
+                                           test_ssp_messagebus_interface.cpp \
+                                           test_ssp_main.cpp \
+                                           ${top_builddir}/source/AdvSecuritySsp/ssp_messagebus_interface_priv.c \
+                                           ${top_builddir}/source/AdvSecuritySsp/ssp_messagebus_interface.c \
+                                           gtest_main.cpp
+
+CcspAdvSecuritySspTest_gtest_bin_LDFLAGS = -lgtest -lgmock -lgcov -pthread -lev
+
+CcspAdvSecuritySspTest_gtest_bin_LDADD = \
+    libsspmain_testable.la \
+    $(HOME)/usr/local/lib/libmock_ccsp_common.la \
+    $(HOME)/usr/local/lib/libmock_safec_lib.la \
+    $(HOME)/usr/local/lib/libmock_telemetry.la \
+    $(HOME)/usr/local/lib/libmock_webconfigframework.la
+
+AM_CFLAGS += -fprofile-arcs -ftest-coverage
+AM_CXXFLAGS += -fprofile-arcs -ftest-coverage
+CcspAdvSecuritySspTest_gtest_bin_LDFLAGS += --coverage
