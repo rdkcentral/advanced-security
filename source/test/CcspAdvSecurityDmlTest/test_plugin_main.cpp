@@ -106,16 +106,16 @@ TEST_F(PluginMainTestFixture, COSA_Init_VersionBelowSupported_ReturnsNegativeOne
     EXPECT_EQ(-1, result);
 }
 
-/* ---- COSA_IsObjectSupported: always returns TRUE ---- */
+/* ---- COSA_IsObjSupported: always returns TRUE ---- */
 
-TEST_F(PluginMainTestFixture, COSA_IsObjectSupported_AnyObjectName_ReturnsTrue) {
-    BOOL result = COSA_IsObjectSupported((char *)"AnyObject");
+TEST_F(PluginMainTestFixture, COSA_IsObjSupported_AnyObjectName_ReturnsTrue) {
+    BOOL result = COSA_IsObjSupported((char *)"AnyObject");
 
     EXPECT_TRUE(result);
 }
 
-TEST_F(PluginMainTestFixture, COSA_IsObjectSupported_NullObjectName_ReturnsTrue) {
-    BOOL result = COSA_IsObjectSupported(NULL);
+TEST_F(PluginMainTestFixture, COSA_IsObjSupported_NullObjectName_ReturnsTrue) {
+    BOOL result = COSA_IsObjSupported(NULL);
 
     EXPECT_TRUE(result);
 }
