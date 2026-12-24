@@ -355,9 +355,6 @@ TEST_F(CcspAdvSecurityDmlTestFixture, SetParamStringValue_Success) {
     const char* ParamName = "Data";
     const char* pString = "encodedData";
     int comparisonResult = 0;
-    char *decodeMsg = NULL;
-    int size = 128;
-
 
     EXPECT_CALL(*g_safecLibMock, _strcmp_s_chk(StrEq("Data"), strlen("Data"), StrEq(ParamName), _, _, _))
         .Times(1)
@@ -371,28 +368,117 @@ TEST_F(CcspAdvSecurityDmlTestFixture, SetParamStringValue_Success) {
         .Times(1)
         .WillOnce(Return(64));
 
+    /* AdvancedSecurity_SetParamStringValue allocates its decode buffer (and,
+     * further down the call chain, advsecuritydoc_t::param and the execData
+     * block) exclusively via AnscAllocateMemory(), which routes through this
+     * mock. Without an expectation here the mock's default (NULL) return
+     * makes the very first allocation fail and the function bails out early
+     * with FALSE -- this was the real root cause of the reported failure.
+     * Hand back real heap memory so the subsequent real memset()/field
+     * writes made directly through these pointers remain valid. */
+    EXPECT_CALL(*g_anscMemoryMock, Ansc_AllocateMemory_Callback(_))
+        .Times(3)
+        .WillRepeatedly(testing::Invoke([](ULONG size) -> void* { return malloc(size); }));
+
     msgpack_unpack_return unpack_ret = MSGPACK_UNPACK_SUCCESS;
     EXPECT_CALL(*g_msgpackMock, msgpack_zone_init(testing::_, 2048))
         .Times(1);
     EXPECT_CALL(*g_msgpackMock, msgpack_unpack(testing::_, 64, testing::_, testing::_, testing::_))
         .Times(1)
         .WillOnce(Return(unpack_ret));
+
+    /* advsecuritydoc_convert() -> comp_helper_convert() calls msgpack_unpack_next()
+     * to parse the outer map. The mock must actually populate the output
+     * msgpack_unpacked (result->data) and the byte offset, otherwise
+     * comp_helper_convert() takes its "invalid first element" branch and
+     * returns NULL, which made AdvancedSecurity_SetParamStringValue return
+     * FALSE even when every other mock was configured. Build a map with the
+     * "advsecurity"/"subdoc_name"/"version"/"transaction_id" keys that
+     * process_advsecuritydoc() (advsecurity_param.c) requires, with
+     * "advsecurity" itself a nested map containing the 5 boolean RFC
+     * feature flags required by process_advsecurityparams(). */
+    static msgpack_object_kv innerKv[5];
+    const char *innerKeys[5] = {
+        "FingerPrintEnable", "SoftflowdEnable", "SafeBrowsingEnable",
+        "ParentalControlActivate", "PrivacyProtectionActivate"
+    };
+    for (int i = 0; i < 5; i++) {
+        innerKv[i].key.type = MSGPACK_OBJECT_STR;
+        innerKv[i].key.via.str.ptr = innerKeys[i];
+        innerKv[i].key.via.str.size = static_cast<uint32_t>(strlen(innerKeys[i]));
+        innerKv[i].val.type = MSGPACK_OBJECT_BOOLEAN;
+        innerKv[i].val.via.boolean = true;
+    }
+
+    static msgpack_object_kv topKv[4];
+    topKv[0].key.type = MSGPACK_OBJECT_STR;
+    topKv[0].key.via.str.ptr = "advsecurity";
+    topKv[0].key.via.str.size = static_cast<uint32_t>(strlen("advsecurity"));
+    topKv[0].val.type = MSGPACK_OBJECT_MAP;
+    topKv[0].val.via.map.ptr = innerKv;
+    topKv[0].val.via.map.size = 5;
+
+    topKv[1].key.type = MSGPACK_OBJECT_STR;
+    topKv[1].key.via.str.ptr = "subdoc_name";
+    topKv[1].key.via.str.size = static_cast<uint32_t>(strlen("subdoc_name"));
+    topKv[1].val.type = MSGPACK_OBJECT_STR;
+    topKv[1].val.via.str.ptr = "sd";
+    topKv[1].val.via.str.size = 2;
+
+    topKv[2].key.type = MSGPACK_OBJECT_STR;
+    topKv[2].key.via.str.ptr = "version";
+    topKv[2].key.via.str.size = static_cast<uint32_t>(strlen("version"));
+    topKv[2].val.type = MSGPACK_OBJECT_POSITIVE_INTEGER;
+    topKv[2].val.via.u64 = 1;
+
+    topKv[3].key.type = MSGPACK_OBJECT_STR;
+    topKv[3].key.via.str.ptr = "transaction_id";
+    topKv[3].key.via.str.size = static_cast<uint32_t>(strlen("transaction_id"));
+    topKv[3].val.type = MSGPACK_OBJECT_POSITIVE_INTEGER;
+    topKv[3].val.via.u64 = 1;
+
     EXPECT_CALL(*g_msgpackMock, msgpack_unpack_next(testing::_, testing::_, testing::_, testing::_))
         .Times(1)
-        .WillOnce(Return(unpack_ret));
+        .WillOnce(testing::Invoke(
+            [](msgpack_unpacked *result, const char *, size_t, size_t *off) -> msgpack_unpack_return {
+                result->data.type = MSGPACK_OBJECT_MAP;
+                result->data.via.map.ptr = topKv;
+                result->data.via.map.size = 4;
+                *off = 1;
+                return MSGPACK_UNPACK_SUCCESS;
+            }));
     EXPECT_CALL(*g_msgpackMock, msgpack_object_print(testing::_, testing::_))
         .Times(1);
     EXPECT_CALL(*g_msgpackMock, msgpack_zone_destroy(testing::_))
         .Times(1);
 
+    /* comp_helper_convert() compares the "parameters" literal against the
+     * wrapper name ("advsecurity" for advsecuritydoc_t); they differ, so it
+     * takes the 4-element (inner/subdoc_name/version/transaction_id) path. */
+    EXPECT_CALL(*g_safecLibMock,
+                _strcmp_s_chk(StrEq("parameters"), strlen("parameters"), StrEq("advsecurity"), _, _, _))
+        .Times(1)
+        .WillOnce(DoAll(SetArgPointee<3>(1), Return(EOK)));
+
+    /* execDataAdvsec->subdoc_name is populated via strcpy_s() from
+     * ad->subdoc_name ("sd" per the mocked doc above). */
+    EXPECT_CALL(*g_safecLibMock, _strcpy_s_chk(_, _, StrEq("sd"), _))
+        .Times(1)
+        .WillOnce(Return(EOK));
+
+    /* One memset_s() inside comp_helper_convert() (zero-initializing the
+     * allocated advsecuritydoc_t) and one inside AdvancedSecurity_SetParamStringValue
+     * (zero-initializing the execData block). */
     EXPECT_CALL(*g_safecLibMock, _memset_s_chk(_, _, _, _, _))
         .Times(2)
         .WillRepeatedly(Return(0));
 
-    EXPECT_TRUE(advsecuritydoc_convert(decodeMsg, size));
-
+    /* Only the decode buffer is freed by AdvancedSecurity_SetParamStringValue
+     * on the success path; ad and execDataAdvsec are handed off to
+     * PushBlobRequest() (mocked as a no-op here) and are not freed here. */
     EXPECT_CALL(*g_anscMemoryMock, AnscFreeMemoryOrig(testing::_))
-        .Times(3);
+        .Times(1)
+        .WillOnce(testing::Invoke([](void *p) { free(p); }));
 
     BOOL result = AdvancedSecurity_SetParamStringValue(NULL, (char*)ParamName, (char*)pString);
 
@@ -2193,7 +2279,12 @@ TEST_F(CcspAdvSecurityDmlTestFixture, AdvSecAgentRaptr_RFC_SetParamBoolValue_Ena
     g_pAdvSecAgent->pRaptr_RFC = (COSA_DATAMODEL_RAPTR_RFC *)malloc(sizeof(COSA_DATAMODEL_RAPTR_RFC));
     ASSERT_NE(g_pAdvSecAgent->pRaptr_RFC, nullptr);
 
-    g_pAdvSecAgent->pRaptr_RFC->bEnable = TRUE;
+    /* AdvSecAgentRaptr_RFC_SetParamBoolValue() short-circuits and returns TRUE
+     * without doing any work when bValue already equals the current
+     * bEnable. To exercise the "enable" path (and its call into
+     * CosaAdvSecAgentRaptrInit) bEnable must start FALSE here, differing
+     * from the requested bValue == TRUE. */
+    g_pAdvSecAgent->pRaptr_RFC->bEnable = FALSE;
 
     EXPECT_CALL(*g_safecLibMock, _sprintf_s_chk(_, _, _, _))
         .Times(1)
@@ -2205,12 +2296,17 @@ TEST_F(CcspAdvSecurityDmlTestFixture, AdvSecAgentRaptr_RFC_SetParamBoolValue_Ena
         .Times(1)
         .WillOnce(Return(0));
 
-    EXPECT_CALL(*g_securewrapperMock, v_secure_system(HasSubstr("/usr/ccsp/advsec/start_adv_security.sh -enableRaptr &"), _))
-        .Times(1)
-        .WillOnce(Return(0));
-
-    EXPECT_EQ(ANSC_STATUS_SUCCESS, CosaAdvSecAgentRaptrInit(NULL));
-
+    /* CosaAdvSecAgentRaptrInit() (cosa_adv_security_internal.c) only persists
+     * the RFC flag via CosaSetSysCfgUlong() (sprintf_s + syscfg_set_nns +
+     * syscfg_commit, mocked above); it never shells out via
+     * v_secure_system()/start_adv_security.sh, so no EXPECT_CALL on
+     * g_securewrapperMock is set here. The previous expectation could never
+     * be satisfied, which was part of the reported failure. The separate,
+     * redundant direct call to CosaAdvSecAgentRaptrInit(NULL) that used to
+     * precede this (duplicating coverage already in
+     * CcspAdvSecurityInternalTest.cpp and masking whether the setter itself
+     * triggers Init) has also been removed; the single call below now goes
+     * through AdvSecAgentRaptr_RFC_SetParamBoolValue() exactly once. */
     BOOL result = AdvSecAgentRaptr_RFC_SetParamBoolValue(NULL, (char*)ParamName, bValue);
 
     EXPECT_TRUE(result);
